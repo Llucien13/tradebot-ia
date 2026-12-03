@@ -1,0 +1,41 @@
+# Déclenche le cycle Cloud PAPER GOLD M15 toutes les 15 minutes (gratuit pour un dépôt public).
+# PAPER uniquement, LIVE OFF : la route ne fait que simuler, aucun ordre réel n'existe.
+# Secret requis : CRON_SECRET (Settings > Secrets and variables > Actions), même valeur que dans Vercel.
+# Le journal de ce workflow est public : la réponse de la route ne contient que des compteurs.
+name: Cycle PAPER GOLD M15
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: paper-cycle
+  cancel-in-progress: false
+
+jobs:
+  cycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Appeler /api/cloud-paper/cycle
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          CYCLE_URL: https://tradebot-ia-1ab6.vercel.app/api/cloud-paper/cycle
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Secret GitHub CRON_SECRET absent."
+            exit 1
+          fi
+          status=$(curl --silent --show-error --max-time 60 --retry 2 --retry-delay 10 \
+            --output response.json --write-out '%{http_code}' \
+            --header "Authorization: Bearer $CRON_SECRET" \
+            "$CYCLE_URL")
+          echo "HTTP $status"
+          head -c 1000 response.json; echo
+          if [ "$status" != "200" ]; then
+            echo "::error::Le cycle PAPER a répondu HTTP $status."
+            exit 1
+          fi
