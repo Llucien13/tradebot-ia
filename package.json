@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "test:cloud-auth": "node scripts/cloud-auth-checks.mjs",
     "test:cloud-paper": "node scripts/cloud-paper-checks.mjs",
+    "test:gold-m15": "node scripts/gold-m15-parity-checks.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -1,0 +1,160 @@
+import { z } from "zod";
+import { GOLD_M15_SIGNAL_RULES } from "./gold-m15-signals";
+
+// GOLD M15 Cloud PAPER account. PAPER ONLY, LIVE OFF: nothing here can reach a broker.
+//
+// Two layers, shown separately in the interface:
+// - "reference": frozen.py signals and the trade mechanics/costs of src/ftmo/reference/FTMO_20K_EUR_RUN.py
+//   (entry at the next M15 open, SL 2.5 x ATR14, TP 2.5R, 32-bar expiry, spread 0.30, slippage 0.05/side,
+//   commission 3 USD/lot/side, EUR/USD conversion, 0.5 % risk, leverage 20).
+// - "cloudOverlay": account rules requested for the Cloud PAPER account, absent from frozen.py
+//   (2 positions, 1 % open risk, 300 € daily block, London/New York sessions, weekend).
+//   Results are therefore not 1:1 comparable to the reference backtest (one position at a time).
+export const GOLD_M15_RULES = {
+  id: "GOLD_M15_FROZEN_V1",
+  name: "GOLD M15 · référence figée",
+  symbol: "XAU/USD",
+  source: "src/ftmo/frozen.py",
+  reference: {
+    ...GOLD_M15_SIGNAL_RULES,
+    takeProfitR: 2.5,
+    expiryBars: 32,
+    riskPercent: 0.5,
+    spreadUSD: 0.3,
+    slippageUSDPerSide: 0.05,
+    commissionUSDPerLotPerSide: 3,
+    contractSize: 100,
+    minLot: 0.01,
+    lotStep: 0.01,
+    leverage: 20,
+  },
+  cloudOverlay: {
+    maxPositions: 2,
+    maxOpenRiskPercent: 1,
+    dailyLossBlockEUR: 300,
+    dailyLossMode: "BLOCK_NEW_ENTRIES",
+    dayTimeZone: "Europe/Paris",
+    sessionsUTC: [{ name: "Londres", from: 7, to: 16 }, { name: "New York", from: 13, to: 22 }],
+    fridayLastEntryHourUTC: 19,
+    weekendCloseUTC: { weekday: 5, hour: 20, minute: 45 },
+    newsFilter: "NOT_IMPLEMENTED",
+  },
+} as const;
+
+export type GoldM15Rules = typeof GOLD_M15_RULES;
+
+/** Twelve Data credits: XAU/USD 15min + EUR/USD 15min per cycle (higher timeframes rebuilt from M15). */
+export const GOLD_M15_CREDITS = {
+  perCycle: 2,
+  cyclesPerDay: 96,
+  vercelDailyCycles: 1,
+  dailyLimit: 800,
+  get perDay() { return this.perCycle * (this.cyclesPerDay + this.vercelDailyCycles); },
+};
+
+export const GOLD_M15_CAPITAL_OPTIONS = [20000, 45000] as const;
+export const goldCapitalSchema = z.union([z.literal(20000), z.literal(45000)]);
+
+const finite = z.number().finite();
+const time = z.number().int().positive();
+const side = z.union([z.literal(1), z.literal(-1)]);
+
+const sessionSchema = z.object({ name: z.string(), from: z.number().int(), to: z.number().int() });
+export const goldRulesSchema = z.object({
+  id: z.literal(GOLD_M15_RULES.id),
+  name: z.string(),
+  symbol: z.literal("XAU/USD"),
+  source: z.literal("src/ftmo/frozen.py"),
+  reference: z.object({
+    breakoutBars: z.literal(8), atrPeriod: z.literal(14), atrStopMultiplier: z.literal(2.5),
+    minStopUSD: finite, maxStopUSD: finite, emaFast: z.literal(50), emaSlow: z.literal(200), momentumLag: z.literal(3),
+    takeProfitR: finite.positive(), expiryBars: z.number().int().positive(), riskPercent: finite.positive().max(1),
+    spreadUSD: finite.nonnegative(), slippageUSDPerSide: finite.nonnegative(), commissionUSDPerLotPerSide: finite.nonnegative(),
+    contractSize: finite.positive(), minLot: finite.positive(), lotStep: finite.positive(), leverage: finite.min(1).max(30),
+  }),
+  cloudOverlay: z.object({
+    maxPositions: z.number().int().min(1).max(2), maxOpenRiskPercent: finite.positive().max(1),
+    dailyLossBlockEUR: finite.positive(), dailyLossMode: z.literal("BLOCK_NEW_ENTRIES"), dayTimeZone: z.literal("Europe/Paris"),
+    sessionsUTC: z.array(sessionSchema).min(1), fridayLastEntryHourUTC: z.number().int().min(0).max(23),
+    weekendCloseUTC: z.object({ weekday: z.number().int(), hour: z.number().int(), minute: z.number().int() }),
+    newsFilter: z.literal("NOT_IMPLEMENTED"),
+  }),
+});
+
+const positionShape = {
+  id: z.string(), signalTime: time, entryTime: time, side, entry: finite.positive(), sl: finite.positive(), tp: finite.positive(),
+  dist: finite.positive(), lots: finite.positive(), riskEUR: finite.positive(), marginEUR: finite.positive(),
+  fxEntry: finite.positive(), barsHeld: z.number().int().nonnegative(),
+};
+export const goldPositionSchema = z.object(positionShape);
+export const goldExitReasons = ["SL", "SL_GAP", "TP", "TP_GAP", "TIME", "WEEKEND_CLOSE"] as const;
+export const goldTradeSchema = z.object({
+  ...positionShape,
+  exitTime: time, exit: finite.positive(), reason: z.enum(goldExitReasons),
+  feeUSD: finite.nonnegative(), pnlUSD: finite, pnlEUR: finite, fxExit: finite.positive(), r: finite,
+});
+export const goldSignalSchema = z.object({
+  id: z.string(), time, side, dist: finite.positive(), entry: finite.positive(),
+  decision: z.enum(["OPENED", "REFUSED", "NOT_RUNNING"]), reasons: z.array(z.string()), positionId: z.string().nullable(),
+});
+
+export const goldStateSchema = z.object({
+  version: z.literal(3),
+  engine: z.literal("GOLD_M15"),
+  rules: goldRulesSchema,
+  account: z.object({ initialCapital: goldCapitalSchema, currency: z.literal("EUR"), createdAt: time }),
+  balance: finite,
+  running: z.boolean(),
+  startedAt: time.nullable(),
+  resumedAt: time.nullable(),
+  cursor: time.nullable(),
+  positions: z.array(goldPositionSchema).max(2),
+  trades: z.array(goldTradeSchema),
+  signals: z.array(goldSignalSchema),
+  day: z.object({ key: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), startBalance: finite, blocked: z.boolean(), blockedAt: time.nullable() }).nullable(),
+  equity: z.array(z.object({ time, equity: finite, balance: finite })),
+  lastEvaluation: z.object({ time, side: z.union([side, z.literal(0)]), reasons: z.array(z.string()) }).nullable(),
+  lastPrice: z.object({ price: finite.positive(), time }).nullable(),
+  fx: z.object({ rate: finite.positive(), time }).nullable(),
+  fetchedAt: time.nullable(),
+  lastCycle: z.object({ at: time, barsProcessed: z.number().int().nonnegative(), lastClosedBar: time.nullable(), marketAgeMinutes: finite.nullable() }).nullable(),
+  archive: z.object({ archivedAt: time, state: z.unknown(), strategy: z.unknown() }).nullable(),
+});
+
+export type GoldPosition = z.infer<typeof goldPositionSchema>;
+export type GoldTrade = z.infer<typeof goldTradeSchema>;
+export type GoldSignal = z.infer<typeof goldSignalSchema>;
+export type GoldM15State = z.infer<typeof goldStateSchema>;
+
+/** Mutable, schema-checked copy of the rules, as stored with each account (Current / Previous audit). */
+export function goldRulesSnapshot(): GoldM15State["rules"] {
+  return goldRulesSchema.parse(structuredClone(GOLD_M15_RULES));
+}
+
+export function isGoldM15State(state: unknown): state is GoldM15State {
+  return !!state && typeof state === "object" && (state as { version?: unknown }).version === 3
+    && (state as { engine?: unknown }).engine === "GOLD_M15";
+}
+
+export function createGoldM15State(initialCapital: 20000 | 45000, createdAt = Date.now(), archive: GoldM15State["archive"] = null): GoldM15State {
+  return {
+    version: 3, engine: "GOLD_M15", rules: goldRulesSnapshot(),
+    account: { initialCapital, currency: "EUR", createdAt },
+    balance: initialCapital, running: false, startedAt: null, resumedAt: null, cursor: null,
+    positions: [], trades: [], signals: [], day: null,
+    equity: [{ time: createdAt, equity: initialCapital, balance: initialCapital }],
+    lastEvaluation: null, lastPrice: null, fx: null, fetchedAt: null, lastCycle: null, archive,
+  };
+}
+
+export function validateGoldM15Integrity(state: GoldM15State): GoldM15State {
+  const realized = state.trades.reduce((sum, trade) => sum + trade.pnlEUR, 0);
+  if (Math.abs(state.balance - (state.account.initialCapital + realized)) > 0.000001) {
+    throw new Error("Le solde GOLD M15 ne correspond pas aux trades clôturés.");
+  }
+  if (state.positions.length > state.rules.cloudOverlay.maxPositions) throw new Error("Plus de positions que la limite PAPER Cloud.");
+  if (new Set([...state.positions.map(p => p.id), ...state.trades.map(t => t.id)]).size !== state.positions.length + state.trades.length) {
+    throw new Error("Identifiant de position GOLD M15 dupliqué.");
+  }
+  return state;
+}

@@ -2,27 +2,59 @@ import { defineHandler } from "nitro";
 import { createError, readBody, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
 import { accountInputSchema, PAPER_DEFAULT_CAPITAL, paperCapitalSchema } from "../../../../src/lib/paper/model";
+import { createGoldM15State, goldCapitalSchema, goldRulesSnapshot } from "../../../../src/lib/paper/gold-m15-model";
 import { strategySchema } from "../../../../src/lib/strategies";
 import {
+  commitCloudPaperCycle,
   createCloudPaperAccount,
   fetchPaperFxRate,
+  getCloudPaperAccount,
   requireCloudPaperUser,
 } from "../../../utils/cloud-paper";
 import { createCloudPaperInitialState } from "../../../utils/cloud-paper-state";
 import { getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 
-const setupSchema = z.object({
+const legacySetupSchema = z.object({
   account: accountInputSchema.extend({
     initialCapital: paperCapitalSchema.default(PAPER_DEFAULT_CAPITAL),
   }),
   strategy: strategySchema,
 }).strict();
 
+const goldSetupSchema = z.object({
+  engine: z.literal("GOLD_M15"),
+  initialCapital: goldCapitalSchema.default(20000),
+  /** Replace a stopped, flat legacy account. Its full state and strategy are kept in state.archive. */
+  migrateLegacy: z.boolean().default(false),
+}).strict();
+
 export default defineHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
   const { id, settings } = await requireCloudPaperUser(event);
   const raw: unknown = await readBody(event);
-  const parsed = setupSchema.safeParse(raw);
+
+  const gold = goldSetupSchema.safeParse(raw);
+  if (gold.success) {
+    const existing = await getCloudPaperAccount(settings, id);
+    if (!existing) {
+      const state = createGoldM15State(gold.data.initialCapital);
+      await createCloudPaperAccount(settings, id, state, goldRulesSnapshot());
+      return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR" };
+    }
+    if (existing.kind === "GOLD_M15") throw createError({ statusCode: 409, statusMessage: "Un compte GOLD M15 Cloud PAPER existe déjà." });
+    if (!gold.data.migrateLegacy) throw createError({ statusCode: 409, statusMessage: "Un compte Cloud PAPER existe déjà : confirmez la migration vers GOLD M15." });
+    if (existing.running || existing.state.position || existing.state.pending) {
+      throw createError({ statusCode: 409, statusMessage: "Migration refusée : mettez d’abord le compte en pause, sans position ni entrée en attente." });
+    }
+    const archive = { archivedAt: Date.now(), state: existing.state, strategy: existing.strategy };
+    const state = createGoldM15State(gold.data.initialCapital, Date.now(), archive);
+    if (!await commitCloudPaperCycle(settings, existing, state, [])) {
+      throw createError({ statusCode: 409, statusMessage: "Conflit de révision Cloud PAPER. Rechargez l’état avant de migrer." });
+    }
+    return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR", migrated: true };
+  }
+
+  const parsed = legacySetupSchema.safeParse(raw);
   if (!parsed.success) throw createError({ statusCode: 422, statusMessage: "Paramètres Cloud PAPER invalides. Aucun compte n’a été créé." });
   const { account: input, strategy } = parsed.data;
   const fx = await fetchPaperFxRate(getTwelveDataApiKey());

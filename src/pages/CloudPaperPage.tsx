@@ -7,15 +7,15 @@ import {
   readCloudPaperSession,
   readCloudPaperState,
   setCloudPaperRunning,
-  setupCloudPaper,
+  setupGoldM15CloudPaper,
   signInCloudPaper,
   type CloudPaperSession,
   type CloudPaperSnapshot,
 } from "@/lib/cloud-paper-api";
-import { PAPER_CAPITAL_OPTIONS, PAPER_DEFAULT_CAPITAL, paperCapitalSchema, readTrendMaster } from "@/lib/paper/model";
+import { GOLD_M15_CAPITAL_OPTIONS, goldCapitalSchema, isGoldM15State } from "@/lib/paper/gold-m15-model";
+import GoldM15CloudPanel from "@/components/cloud/GoldM15CloudPanel";
 
 type CloudEvent = Awaited<ReturnType<typeof readCloudPaperJournal>>[number];
-const emptyCosts = { initialCapital: String(PAPER_DEFAULT_CAPITAL), spread: "", slippage: "", commission: "", contractSize: "", minLot: "", lotStep: "", leverage: "" };
 
 function formatMoney(value: number | null | undefined) {
   return value == null || !Number.isFinite(value)
@@ -35,13 +35,16 @@ export default function CloudPaperPage() {
   const [journal, setJournal] = useState<CloudEvent[]>([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [costs, setCosts] = useState(emptyCosts);
+  const [capital, setCapital] = useState("20000");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const cycleAgeMs = snapshot?.lastCycleAt ? Date.now() - Date.parse(snapshot.lastCycleAt) : null;
   const cycleFresh = cycleAgeMs !== null && cycleAgeMs >= 0 && cycleAgeMs <= 90 * 60 * 1000;
+  const goldState = snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state : null;
+  const legacyState = snapshot?.state && !isGoldM15State(snapshot.state) ? snapshot.state : null;
+  const legacyStrategyName = snapshot?.strategy && "enabled" in snapshot.strategy ? snapshot.strategy.name : "Stratégie";
 
   const refresh = useCallback(async (activeSession: CloudPaperSession) => {
     setRefreshing(true);
@@ -101,26 +104,15 @@ export default function CloudPaperPage() {
     }
   }
 
-  async function configure(event: FormEvent) {
-    event.preventDefault();
+  async function configure(event: FormEvent | null, migrateLegacy = false) {
+    event?.preventDefault();
     if (!session) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const strategy = readTrendMaster();
-      const account = {
-        initialCapital: paperCapitalSchema.parse(Number(costs.initialCapital)),
-        spread: Number(costs.spread),
-        slippage: Number(costs.slippage),
-        commission: Number(costs.commission),
-        contractSize: Number(costs.contractSize),
-        minLot: Number(costs.minLot),
-        lotStep: Number(costs.lotStep),
-        leverage: Number(costs.leverage),
-      };
-      const result = await setupCloudPaper(session, account, strategy);
-      setNotice(`Compte Cloud créé à ${formatMoney(result.initialCapital)}. Le moteur reste arrêté jusqu’au démarrage manuel.`);
+      const result = await setupGoldM15CloudPaper(session, goldCapitalSchema.parse(Number(capital)), migrateLegacy);
+      setNotice(`${result.migrated ? "Compte migré vers GOLD M15 (ancien état archivé dans le compte)" : "Compte GOLD M15 créé"} à ${formatMoney(result.initialCapital)}. Le moteur reste arrêté jusqu’au démarrage manuel.`);
       await refresh(session);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Configuration Cloud PAPER impossible.");
@@ -136,7 +128,7 @@ export default function CloudPaperPage() {
     setNotice("");
     try {
       await setCloudPaperRunning(session, running, snapshot.revision);
-      setNotice(running ? "PAPER Cloud démarré. LIVE reste désactivé." : "Nouvelles entrées PAPER mises en pause.");
+      setNotice(running ? "PAPER Cloud démarré. LIVE reste désactivé, aucun ordre réel." : "Nouvelles entrées PAPER mises en pause.");
       await refresh(session);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Commande Cloud PAPER refusée.");
@@ -171,7 +163,7 @@ export default function CloudPaperPage() {
       </header>
 
       <p className="rounded-xl border border-slate-700 bg-slate-900 p-4 text-sm leading-relaxed text-slate-300">
-        Cette interface utilise une session personnelle et le journal distant. Le capital principal proposé est de 20 000 €; 45 000 € est disponible comme capital alternatif pour un compte distinct. Le moteur reste arrêté tant qu’il n’est pas démarré explicitement. Les stratégies locales existantes ne sont pas modifiées.
+        Moteur Cloud GOLD M15 (stratégie de référence figée), exécuté automatiquement côté serveur toutes les 15 minutes. Capital PAPER par défaut : 20 000 €. Le moteur reste arrêté tant qu’il n’est pas démarré explicitement. Aucun ordre réel n’est jamais envoyé.
       </p>
 
       {error && <p role="alert" className="rounded-xl border border-rose-400/30 bg-rose-400/5 p-4 text-sm text-rose-200">{error}</p>}
@@ -192,44 +184,42 @@ export default function CloudPaperPage() {
           </div>
         </div>
 
-        {snapshot?.configured && snapshot.state?.account ? <>
+        {snapshot?.configured && goldState ? <GoldM15CloudPanel state={goldState} revision={snapshot.revision} lastCycleAt={snapshot.lastCycleAt} busy={busy} onToggle={running => void control(running)} />
+        : snapshot?.configured && legacyState?.account ? <>
+          <section className="space-y-3 rounded-2xl border border-amber-400/30 bg-amber-400/5 p-5 text-sm text-amber-100">
+            <h2 className="font-semibold">Ancien moteur Cloud (1h / 4h)</h2>
+            <p>Ce compte utilise l’ancien moteur. Pour passer à GOLD M15, mettez-le en pause sans position ouverte : son état complet est conservé en archive dans le compte, rien n’est supprimé.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <select value={capital} onChange={event => setCapital(event.target.value)} className="min-h-11 rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono text-slate-100">{GOLD_M15_CAPITAL_OPTIONS.map(value => <option key={value} value={value}>{formatMoney(value)}</option>)}</select>
+              <Button disabled={busy || legacyState.running || !!legacyState.position || !!legacyState.pending} onClick={() => void configure(null, true)} className="min-h-11 rounded-xl">Migrer vers GOLD M15 (moteur arrêté)</Button>
+            </div>
+          </section>
           <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              ["Capital initial", formatMoney(snapshot.state.account.initialCapital)],
-              ["Solde PAPER", formatMoney(snapshot.state.cash)],
-              ["P&L réalisé", formatMoney(snapshot.state.cash! - snapshot.state.account.initialCapital)],
-              ["Trades clôturés", String(snapshot.state.trades.length)],
-              ["Position ouverte", snapshot.state.position ? snapshot.state.position.direction : "Aucune"],
+              ["Capital initial", formatMoney(legacyState.account.initialCapital)],
+              ["Solde PAPER", formatMoney(legacyState.cash)],
+              ["P&L réalisé", formatMoney(legacyState.cash! - legacyState.account.initialCapital)],
+              ["Trades clôturés", String(legacyState.trades.length)],
+              ["Position ouverte", legacyState.position ? legacyState.position.direction : "Aucune"],
             ].map(([label, value]) => <div key={label} className="rounded-2xl border border-slate-800 bg-slate-900 p-4"><p className="text-xs text-slate-400">{label}</p><p className="mt-2 text-xl font-semibold tabular-nums">{value}</p></div>)}
           </section>
-          {snapshot.state.position && <section className="rounded-2xl border border-cyan-400/20 bg-cyan-400/5 p-5">
+          {legacyState.position && <section className="rounded-2xl border border-cyan-400/20 bg-cyan-400/5 p-5">
             <h2 className="font-semibold">Position PAPER ouverte</h2>
             <dl className="mt-4 grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-              {[["Entrée", snapshot.state.position.entry], ["Stop-loss", snapshot.state.position.sl], ["Take-profit", snapshot.state.position.tp], ["Volume", `${snapshot.state.position.lots} lot(s)`], ["Risque initial", formatMoney(snapshot.state.position.riskMoney)], ["Ouverture", formatDate(snapshot.state.position.entryTime)]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 font-mono">{value}</dd></div>)}
+              {[["Entrée", legacyState.position.entry], ["Stop-loss", legacyState.position.sl], ["Take-profit", legacyState.position.tp], ["Volume", `${legacyState.position.lots} lot(s)`], ["Risque initial", formatMoney(legacyState.position.riskMoney)], ["Ouverture", formatDate(legacyState.position.entryTime)]].map(([label, value]) => <div key={label}><dt className="text-xs text-slate-400">{label}</dt><dd className="mt-1 font-mono">{value}</dd></div>)}
             </dl>
           </section>}
           <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-800 bg-slate-900 p-5">
-            <div><h2 className="font-semibold">{snapshot.strategy?.name ?? "Stratégie"}</h2><p className="mt-1 text-sm text-slate-400">XAU/USD · 1h / 4h · révision {snapshot.revision}</p><p className="mt-1 text-xs text-slate-500">Dernier cycle serveur validé : {formatDate(snapshot.lastCycleAt)} · dernières bougies : {formatDate(snapshot.state.fetchedAt)}</p></div>
+            <div><h2 className="font-semibold">{legacyStrategyName}</h2><p className="mt-1 text-sm text-slate-400">XAU/USD · 1h / 4h · révision {snapshot.revision}</p><p className="mt-1 text-xs text-slate-500">Dernier cycle serveur validé : {formatDate(snapshot.lastCycleAt)} · dernières bougies : {formatDate(legacyState.fetchedAt)}</p></div>
             <Button disabled={busy} onClick={() => void control(!snapshot.running)} className={`min-h-11 rounded-xl ${snapshot.running ? "border border-slate-600 bg-slate-800 text-white" : ""}`}>
               {snapshot.running ? "Pause des nouvelles entrées" : "Démarrer PAPER Cloud"}
             </Button>
           </section>
-          {snapshot.state.position && <p role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">Une position PAPER est ouverte. Une pause bloque les nouvelles entrées mais le cycle cloud continue à gérer cette position.</p>}
-        </> : !snapshot ? <p role="status" className="rounded-xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-300">Chargement de l’état Cloud…</p> : <form onSubmit={configure} className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
-          <div><h2 className="text-lg font-semibold">Créer le compte PAPER Cloud</h2><p className="mt-1 text-sm text-slate-400">Capital initial : 20 000 € par défaut. 45 000 € est disponible pour créer un compte PAPER distinct. Entrez les spécifications et frais vérifiés auprès du fournisseur; aucune valeur de contrat n’est préremplie.</p></div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <label className="text-sm text-slate-300">Capital initial (€)<select required value={costs.initialCapital} onChange={event => setCosts(previous => ({ ...previous, initialCapital: event.target.value }))} className="mt-2 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono">{PAPER_CAPITAL_OPTIONS.map(capital => <option key={capital} value={capital}>{formatMoney(capital)}</option>)}</select></label>
-            {([
-              ["spread", "Spread XAU/USD (USD/oz)"],
-              ["slippage", "Slippage simulé (USD/oz/sens)"],
-              ["commission", "Commission (USD/oz/sens)"],
-              ["contractSize", "Taille du contrat (oz/lot)"],
-              ["minLot", "Volume minimum (lot)"],
-              ["lotStep", "Pas de volume (lot)"],
-              ["leverage", "Levier de simulation"],
-            ] as const).map(([key, label]) => <label key={key} className="text-sm text-slate-300">{label}<input required type="number" step="any" min={key === "slippage" || key === "commission" ? "0" : "0.00000001"} value={costs[key]} onChange={event => setCosts(previous => ({ ...previous, [key]: event.target.value }))} className="mt-2 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono" /></label>)}
-          </div>
-          <Button type="submit" disabled={busy} className="min-h-11 rounded-xl">{busy ? "Vérification et création…" : "Créer le compte (moteur arrêté)"}</Button>
+          {legacyState.position && <p role="status" className="rounded-xl border border-amber-400/30 bg-amber-400/5 p-4 text-sm text-amber-100">Une position PAPER est ouverte. Une pause bloque les nouvelles entrées mais le cycle cloud continue à gérer cette position.</p>}
+        </> : !snapshot ? <p role="status" className="rounded-xl border border-slate-800 bg-slate-900 p-5 text-sm text-slate-300">Chargement de l’état Cloud…</p> : <form onSubmit={event => void configure(event)} className="space-y-5 rounded-2xl border border-slate-800 bg-slate-900 p-5 sm:p-7">
+          <div><h2 className="text-lg font-semibold">Créer le compte PAPER Cloud GOLD M15</h2><p className="mt-1 text-sm text-slate-400">Stratégie de référence figée (frozen.py) : GOLD M15, TP 2,5R, risque 0,5 %, expiration 32 bougies, coûts spread 0,30 / slippage 0,05 / commission 3 $ par lot et par sens. Les paramètres sont fixes et enregistrés avec le compte.</p></div>
+          <label className="block max-w-xs text-sm text-slate-300">Capital initial (€)<select required value={capital} onChange={event => setCapital(event.target.value)} className="mt-2 min-h-11 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono">{GOLD_M15_CAPITAL_OPTIONS.map(value => <option key={value} value={value}>{formatMoney(value)}</option>)}</select></label>
+          <Button type="submit" disabled={busy} className="min-h-11 rounded-xl">{busy ? "Création…" : "Créer le compte (moteur arrêté)"}</Button>
         </form>}
 
         <section className="rounded-2xl border border-slate-800 bg-slate-900 p-5">

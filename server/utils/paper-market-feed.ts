@@ -1,16 +1,17 @@
 import { createError } from "nitro/h3";
 import { z } from "zod";
 import type { PaperCandle, PaperFeed, PaperTimeframe } from "../../src/lib/paper/model";
+import type { GoldM15Feed } from "../../src/lib/paper/gold-m15-engine";
 
 const responseSchema = z.object({
-  meta: z.object({ symbol: z.literal("XAU/USD"), interval: z.enum(["1h", "4h"]) }),
+  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD"]), interval: z.enum(["15min", "1h", "4h"]) }),
   values: z.array(z.object({
     datetime: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
     open: z.coerce.number().finite().positive(),
     high: z.coerce.number().finite().positive(),
     low: z.coerce.number().finite().positive(),
     close: z.coerce.number().finite().positive(),
-  })).min(2).max(2000),
+  })).min(2).max(5000),
 });
 
 let cache: { data: PaperFeed; expires: number } | null = null;
@@ -18,11 +19,19 @@ let pending: Promise<PaperFeed> | null = null;
 let retryAfter = 0;
 
 async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCandle[]> {
+  return loadSeries("XAU/USD", timeframe, 2000, apiKey);
+}
+
+type TwelveSymbol = "XAU/USD" | "EUR/USD";
+type TwelveInterval = "15min" | "1h" | "4h";
+
+// One Twelve Data credit per call, whatever the outputsize.
+async function loadSeries(symbol: TwelveSymbol, timeframe: TwelveInterval, outputsize: number, apiKey: string): Promise<PaperCandle[]> {
   const url = new URL("https://api.twelvedata.com/time_series");
   url.search = new URLSearchParams({
-    symbol: "XAU/USD",
+    symbol,
     interval: timeframe,
-    outputsize: "2000",
+    outputsize: String(outputsize),
     timezone: "UTC",
     order: "ASC",
     format: "JSON",
@@ -35,14 +44,14 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
       signal: AbortSignal.timeout(20000),
     });
   } catch {
-    throw createError({ statusCode: 503, statusMessage: `Twelve Data ${timeframe} inaccessible. Aucun signal ou trade de remplacement.` });
+    throw createError({ statusCode: 503, statusMessage: `Twelve Data ${symbol} ${timeframe} inaccessible. Aucun signal ou trade de remplacement.` });
   }
   if (!response.ok) {
     throw createError({
       statusCode: response.status === 429 ? 429 : 502,
       statusMessage: response.status === 429
         ? "Quota Twelve Data atteint. Le moteur paper est suspendu jusqu’à récupération de données réelles."
-        : `Twelve Data refuse XAU/USD ${timeframe}. Vérifiez les droits de votre offre.`,
+        : `Twelve Data refuse ${symbol} ${timeframe}. Vérifiez les droits de votre offre.`,
     });
   }
 
@@ -53,10 +62,10 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
     throw createError({ statusCode: 502, statusMessage: "Réponse Twelve Data illisible. Aucun mode DEMO." });
   }
   const parsed = responseSchema.safeParse(raw);
-  if (!parsed.success || parsed.data.meta.interval !== timeframe) {
+  if (!parsed.success || parsed.data.meta.interval !== timeframe || parsed.data.meta.symbol !== symbol) {
     throw createError({
       statusCode: 422,
-      statusMessage: `Bougies Twelve Data ${timeframe} indisponibles ou invalides (abonnement, quota ou profondeur historique). Aucun prix inventé.`,
+      statusMessage: `Bougies Twelve Data ${symbol} ${timeframe} indisponibles ou invalides (abonnement, quota ou profondeur historique). Aucun prix inventé.`,
     });
   }
 
@@ -73,7 +82,7 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
     && candle.high >= Math.max(candle.open, candle.close)
     && candle.low <= Math.min(candle.open, candle.close)
     && (!index || candle.time > candles[index - 1].time))) {
-    throw createError({ statusCode: 502, statusMessage: `Historique ${timeframe} incohérent. Simulation bloquée.` });
+    throw createError({ statusCode: 502, statusMessage: `Historique ${symbol} ${timeframe} incohérent. Simulation bloquée.` });
   }
   return candles;
 }
@@ -97,6 +106,34 @@ export async function getPaperMarketFeed(apiKey: string): Promise<PaperFeed> {
     })
     .finally(() => { pending = null; });
   return pending;
+}
+
+let goldCache: { data: GoldM15Feed; expires: number } | null = null;
+let goldPending: Promise<GoldM15Feed> | null = null;
+let goldRetryAfter = 0;
+
+/**
+ * GOLD M15 Cloud feed: XAU/USD 15min (5000 bars, ~52 trading days, enough for EMA200 and D1 momentum)
+ * and EUR/USD 15min for the EUR conversion. 2 credits per cycle; M30/H4/D1 are rebuilt from M15.
+ */
+export async function getGoldM15Feed(apiKey: string): Promise<GoldM15Feed> {
+  if (goldCache && goldCache.expires > Date.now()) return goldCache.data;
+  if (goldPending) return goldPending;
+  if (goldRetryAfter > Date.now()) {
+    throw createError({ statusCode: 429, statusMessage: "Flux GOLD M15 indisponible récemment. Nouvel essai au prochain cycle." });
+  }
+  goldPending = Promise.all([loadSeries("XAU/USD", "15min", 5000, apiKey), loadSeries("EUR/USD", "15min", 5000, apiKey)])
+    .then(([xau, eurusd]) => {
+      const data: GoldM15Feed = { source: "TWELVE_DATA", fetchedAt: Date.now(), xau, eurusd };
+      goldCache = { data, expires: Date.now() + 60000 };
+      return data;
+    })
+    .catch(error => {
+      goldRetryAfter = Date.now() + 60000;
+      throw error;
+    })
+    .finally(() => { goldPending = null; });
+  return goldPending;
 }
 
 export function getTwelveDataApiKey(runtimeKey = ""): string {

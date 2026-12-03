@@ -15,6 +15,23 @@ export default defineHandler(async event => {
   if (account.revision !== parsed.data.expectedRevision) {
     throw createError({ statusCode: 409, statusMessage: "L’état Cloud PAPER a changé. Rechargez avant de commander." });
   }
+  if (account.kind === "GOLD_M15") {
+    const next = structuredClone(account.state);
+    if (parsed.data.running && !next.running) {
+      const now = Date.now();
+      next.startedAt ??= now;
+      // Entries only for M15 bars opening after this command: no retroactive trade.
+      next.resumedAt = now;
+      if (!next.positions.length) next.cursor = null;
+    }
+    next.running = parsed.data.running;
+    if (!await commitCloudPaperCycle(settings, account, next, [])) {
+      throw createError({ statusCode: 409, statusMessage: "Conflit de révision Cloud PAPER. Rechargez l’état." });
+    }
+    const latest = await getCloudPaperAccount(settings, id);
+    if (!latest) throw createError({ statusCode: 503, statusMessage: "Compte Cloud PAPER introuvable après commande." });
+    return { configured: true, revision: latest.revision, running: latest.running, state: latest.state };
+  }
   if (parsed.data.running && !account.strategy.enabled) {
     throw createError({ statusCode: 409, statusMessage: "La stratégie enregistrée est désactivée; démarrage refusé." });
   }

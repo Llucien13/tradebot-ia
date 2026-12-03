@@ -1,6 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountInputSchema, paperCapitalSchema, paperStateSchema } from "@/lib/paper/model";
+import { goldCapitalSchema, goldRulesSchema, goldStateSchema } from "@/lib/paper/gold-m15-model";
 import { strategySchema } from "@/lib/strategies";
 import { cloudMonitorJournalSchema, cloudMonitorSnapshotSchema } from "@/lib/cloud-monitor-model";
 
@@ -21,9 +22,13 @@ export interface CloudPaperSnapshot {
   revision: number | null;
   running: boolean;
   lastCycleAt: string | null;
-  state: z.infer<typeof paperStateSchema> | null;
-  strategy: z.infer<typeof strategySchema> | null;
+  state: z.infer<typeof paperStateSchema> | z.infer<typeof goldStateSchema> | null;
+  /** Legacy strategy, GOLD M15 rules, or the archived legacy strategy kept after a migration. */
+  strategy: z.infer<typeof strategySchema> | z.infer<typeof goldRulesSchema> | null;
 }
+
+const snapshotStateSchema = z.union([goldStateSchema, paperStateSchema]);
+const snapshotStrategySchema = z.union([goldRulesSchema, strategySchema]);
 
 async function config() {
   if (!publicConfigPending) {
@@ -193,8 +198,8 @@ export async function readCloudPaperState(session: CloudPaperSession) {
     revision: z.number().int().nonnegative().nullable(),
     running: z.boolean(),
     lastCycleAt: z.string().datetime({ offset: true }).nullable().optional(),
-    state: paperStateSchema.nullable(),
-    strategy: strategySchema.nullable(),
+    state: snapshotStateSchema.nullable(),
+    strategy: snapshotStrategySchema.nullable(),
   }).safeParse(response);
   if (!parsed.success) throw new Error("État Cloud PAPER invalide; aucun état local n’est substitué.");
   return { ...parsed.data, lastCycleAt: parsed.data.lastCycleAt ?? null } as CloudPaperSnapshot;
@@ -213,12 +218,25 @@ export async function setupCloudPaper(
   );
 }
 
+export async function setupGoldM15CloudPaper(
+  session: CloudPaperSession,
+  initialCapital: z.infer<typeof goldCapitalSchema>,
+  migrateLegacy = false,
+) {
+  return cloudRequest<{ configured: boolean; running: boolean; engine: "GOLD_M15"; initialCapital: number; currency: string; migrated?: boolean }>(
+    "/api/cloud-paper/setup",
+    session,
+    "POST",
+    { engine: "GOLD_M15", initialCapital: goldCapitalSchema.parse(initialCapital), migrateLegacy },
+  );
+}
+
 export async function setCloudPaperRunning(
   session: CloudPaperSession,
   running: boolean,
   expectedRevision: number,
 ) {
-  return cloudRequest<{ configured: boolean; revision: number; running: boolean; state: z.infer<typeof paperStateSchema> }>(
+  return cloudRequest<{ configured: boolean; revision: number; running: boolean; state: CloudPaperSnapshot["state"] }>(
     "/api/cloud-paper/control",
     session,
     "POST",

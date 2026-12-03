@@ -1,39 +1,68 @@
 import { defineHandler } from "nitro";
-import { createError, getHeader, setResponseHeader } from "nitro/h3";
+import { getHeader, setResponseHeader } from "nitro/h3";
 import { advancePaper } from "../../../../src/lib/paper/engine";
+import { advanceGoldM15 } from "../../../../src/lib/paper/gold-m15-engine";
 import {
   commitCloudPaperCycle,
   listCloudPaperAccounts,
   verifyCronRequest,
+  type GoldCloudPaperRow,
+  type LegacyCloudPaperRow,
 } from "../../../utils/cloud-paper";
-import { cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
-import { getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
+import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
+import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 
+// Called every 15 minutes by GitHub Actions (and once a day by the Vercel cron).
+// The response only carries counters: it is visible in public workflow logs.
 export default defineHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
   const settings = await verifyCronRequest(getHeader(event, "authorization"));
   const accounts = await listCloudPaperAccounts(settings);
-  const active = accounts.filter(account => account.running || account.state.position !== null || account.state.pending !== null);
-  if (!active.length) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
+  const legacy = accounts.filter((account): account is LegacyCloudPaperRow =>
+    account.kind === "LEGACY" && (account.running || account.state.position !== null || account.state.pending !== null));
+  const gold = accounts.filter((account): account is GoldCloudPaperRow =>
+    account.kind === "GOLD_M15" && (account.running || account.state.positions.length > 0));
+  if (!legacy.length && !gold.length) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
 
-  const feed = await getPaperMarketFeed(getTwelveDataApiKey());
-  const freshness = cloudPaperFeedFreshness(feed);
-  if (!freshness.fresh) {
-    return {
-      processed: 0,
-      waitingForFreshMarketData: true,
-      lastClosedHour: freshness.closedAt,
-      ageMinutes: Math.round(freshness.ageMs / 60000),
-    };
+  let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0;
+
+  if (gold.length) {
+    const feed = await getGoldM15Feed(getTwelveDataApiKey());
+    for (const account of gold) {
+      try {
+        const next = advanceGoldM15(account.state, feed);
+        barsProcessed += next.lastCycle?.barsProcessed ?? 0;
+        if (await commitCloudPaperCycle(settings, account, next, cloudGoldEventsForCycle(account.state, next))) committed++;
+        else conflicts++;
+      } catch (error) {
+        errors++;
+        console.error("Cycle GOLD M15 refusé :", error instanceof Error ? error.message : "erreur inconnue");
+      }
+    }
   }
-  let committed = 0;
-  let conflicts = 0;
-  for (const account of active) {
-    const strategy = account.running ? account.strategy : null;
-    const next = advancePaper(account.state, strategy, feed);
-    const saved = await commitCloudPaperCycle(settings, account, next, cloudPaperEventsForCycle(account.state, next));
-    if (saved) committed++;
-    else conflicts++;
+
+  let waitingForFreshMarketData = false;
+  if (legacy.length) {
+    const feed = await getPaperMarketFeed(getTwelveDataApiKey());
+    if (!cloudPaperFeedFreshness(feed).fresh) waitingForFreshMarketData = true;
+    else {
+      for (const account of legacy) {
+        const strategy = account.running ? account.strategy : null;
+        const next = advancePaper(account.state, strategy, feed);
+        if (await commitCloudPaperCycle(settings, account, next, cloudPaperEventsForCycle(account.state, next))) committed++;
+        else conflicts++;
+      }
+    }
   }
-  return { processed: active.length, committed, conflicts, feedFetchedAt: feed.fetchedAt };
+
+  return {
+    processed: legacy.length + gold.length,
+    gold: gold.length,
+    legacy: legacy.length,
+    committed,
+    conflicts,
+    errors,
+    barsProcessed,
+    ...(waitingForFreshMarketData ? { waitingForFreshMarketData } : {}),
+  };
 });

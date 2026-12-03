@@ -2,15 +2,55 @@ import { createError, getHeader } from "nitro/h3";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { accountSchema, paperStateSchema, validatePaperStateIntegrity, type PaperState } from "../../src/lib/paper/model";
+import { goldRulesSchema, goldStateSchema, isGoldM15State, validateGoldM15Integrity, type GoldM15State } from "../../src/lib/paper/gold-m15-model";
 import { strategySchema, type Strategy } from "../../src/lib/strategies";
 
-export interface CloudPaperRow {
+interface CloudPaperRowBase {
   user_id: string;
   revision: number;
-  state: PaperState;
-  strategy: Strategy;
   running: boolean;
   updated_at: string;
+}
+
+export interface LegacyCloudPaperRow extends CloudPaperRowBase {
+  kind: "LEGACY";
+  state: PaperState;
+  strategy: Strategy;
+}
+
+/** GOLD M15 account: rules live in state.rules; the strategy column keeps what was stored (rules or archived strategy). */
+export interface GoldCloudPaperRow extends CloudPaperRowBase {
+  kind: "GOLD_M15";
+  state: GoldM15State;
+  strategy: unknown;
+}
+
+export type CloudPaperRow = LegacyCloudPaperRow | GoldCloudPaperRow;
+
+function validateGoldRow(row: Partial<CloudPaperRowBase> & { state?: unknown; strategy?: unknown }, userId?: string): GoldCloudPaperRow {
+  const state = goldStateSchema.safeParse(row.state);
+  const strategyOk = goldRulesSchema.safeParse(row.strategy).success || strategySchema.safeParse(row.strategy).success;
+  if (typeof row.user_id !== "string" || (userId && row.user_id !== userId)
+      || !Number.isSafeInteger(row.revision) || row.revision! < 0
+      || typeof row.running !== "boolean" || typeof row.updated_at !== "string"
+      || !Number.isFinite(Date.parse(row.updated_at)) || !state.success || !strategyOk
+      || state.data.running !== row.running) {
+    throw createError({ statusCode: 503, statusMessage: "Compte GOLD M15 Cloud PAPER corrompu ou incohérent; moteur arrêté sans remplacement." });
+  }
+  try {
+    validateGoldM15Integrity(state.data as GoldM15State);
+  } catch {
+    throw createError({ statusCode: 503, statusMessage: "Registre ou solde GOLD M15 incohérent; moteur arrêté sans recalcul." });
+  }
+  return {
+    kind: "GOLD_M15",
+    user_id: row.user_id,
+    revision: row.revision!,
+    state: state.data as GoldM15State,
+    strategy: row.strategy,
+    running: row.running,
+    updated_at: row.updated_at,
+  };
 }
 
 export interface CloudPaperEvent {
@@ -24,7 +64,8 @@ export function validateCloudPaperRow(raw: unknown, userId?: string): CloudPaper
   if (!raw || typeof raw !== "object") {
     throw createError({ statusCode: 503, statusMessage: "Compte Cloud PAPER invalide dans le stockage." });
   }
-  const row = raw as Partial<CloudPaperRow>;
+  if (isGoldM15State((raw as { state?: unknown }).state)) return validateGoldRow(raw as Partial<CloudPaperRowBase>, userId);
+  const row = raw as Partial<LegacyCloudPaperRow>;
   const state = paperStateSchema.safeParse(row.state);
   const strategy = strategySchema.safeParse(row.strategy);
   if (typeof row.user_id !== "string" || (userId && row.user_id !== userId)
@@ -44,6 +85,7 @@ export function validateCloudPaperRow(raw: unknown, userId?: string): CloudPaper
     throw createError({ statusCode: 503, statusMessage: "Registre ou capital Cloud PAPER incohérent; moteur arrêté sans recalcul." });
   }
   return {
+    kind: "LEGACY",
     user_id: row.user_id,
     revision: row.revision!,
     state: state.data,
@@ -148,8 +190,8 @@ export async function getCloudPaperAccount(settings: CloudConfig, userId: string
 export async function createCloudPaperAccount(
   settings: CloudConfig,
   userId: string,
-  state: PaperState,
-  strategy: Strategy,
+  state: PaperState | GoldM15State,
+  strategy: Strategy | GoldM15State["rules"],
 ): Promise<void> {
   await serviceRequest(settings, "cloud_paper_accounts", {
     method: "POST",
@@ -171,7 +213,7 @@ export async function listCloudPaperAccounts(settings: CloudConfig): Promise<Clo
 export async function commitCloudPaperCycle(
   settings: CloudConfig,
   row: CloudPaperRow,
-  nextState: PaperState,
+  nextState: PaperState | GoldM15State,
   events: CloudPaperEvent[],
 ): Promise<boolean> {
   const result = await serviceRequest<unknown>(settings, "rpc/cloud_paper_commit_cycle", {
