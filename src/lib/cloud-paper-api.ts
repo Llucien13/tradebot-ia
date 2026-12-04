@@ -69,7 +69,10 @@ async function cloudAuthClient(): Promise<SupabaseClient> {
       if (typeof window === "undefined") throw new Error("La connexion Cloud doit être ouverte dans un navigateur.");
       let storage: Storage;
       try {
-        storage = window.sessionStorage;
+        // Session conservée sur l'appareil (choix de l'utilisateur, 04/12/2026) : on reste connecté
+        // à l'application iPhone / PC jusqu'à « Se déconnecter ». L'ancienne session d'onglet est effacée.
+        storage = window.localStorage;
+        window.sessionStorage?.removeItem(storageKey);
       } catch {
         throw new Error("Le stockage de session est indisponible dans ce navigateur.");
       }
@@ -126,7 +129,8 @@ export async function readCloudPaperSession(): Promise<CloudPaperSession | null>
 export async function clearCloudPaperSession(): Promise<void> {
   if (!cloudClientPending) {
     try {
-      window.sessionStorage.removeItem(storageKey);
+      window.localStorage.removeItem(storageKey);
+      window.sessionStorage?.removeItem(storageKey);
       return;
     } catch {
       throw new Error("Impossible d’effacer la session Cloud dans ce navigateur.");

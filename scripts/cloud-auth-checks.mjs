@@ -24,7 +24,7 @@ class MemoryStorage {
 }
 
 const storage = new MemoryStorage();
-globalThis.window = { sessionStorage: storage };
+globalThis.window = { localStorage: storage, sessionStorage: new MemoryStorage() };
 
 const accessToken = expiresAt => {
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -154,7 +154,7 @@ try {
   configIsValid = true;
   const session = await signInCloudPaper("paper@example.test", privateTestPassword);
   check(session.authenticated === true, "A valid SDK password login returns an authenticated app session.");
-  check(storage.getItem("tradebot.cloud-paper.session.v1") !== null, "The SDK persists the session in tab storage.");
+  check(storage.getItem("tradebot.cloud-paper.session.v1") !== null, "The SDK persists the session on the device (localStorage, stay signed in).");
 
   const persisted = JSON.parse(storage.getItem("tradebot.cloud-paper.session.v1"));
   persisted.expires_at = Math.floor(Date.now() / 1000) - 1;
@@ -169,7 +169,7 @@ try {
   check(apiAuthorizationValid, "Cloud API requests use the current SDK-managed access token.");
 
   await clearCloudPaperSession();
-  check(storage.getItem("tradebot.cloud-paper.session.v1") === null, "SDK sign-out clears the persisted tab session.");
+  check(storage.getItem("tradebot.cloud-paper.session.v1") === null, "SDK sign-out clears the persisted device session.");
   check(await readCloudPaperSession() === null, "Signed-out sessions are not restored.");
 
   authMode = "invalid";
