@@ -4,9 +4,9 @@
 # Le journal de ce workflow est public : la réponse de la route ne contient que des compteurs.
 name: Cycle PAPER GOLD M15
 
+# Le cycle planifié est assuré par Supabase (pg_cron, :01/:16/:31/:46). Ce workflow reste
+# disponible en lancement manuel uniquement (secours) : les horaires GitHub étaient trop irréguliers.
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
 
 permissions: {}
