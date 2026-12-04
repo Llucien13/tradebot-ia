@@ -138,7 +138,11 @@ export const FTMO_SERVER_PERIODS = [
   { fromUTC: Date.parse("2025-03-09T07:00:00Z"), untilUTC: Date.parse("2025-11-02T06:00:00Z"), offsetMs: 10800_000 },
   { fromUTC: Date.parse("2025-11-02T06:00:00Z"), untilUTC: Date.parse("2026-03-08T07:00:00Z"), offsetMs: 7200_000 },
   { fromUTC: Date.parse("2026-03-08T07:00:00Z"), untilUTC: Date.parse("2026-11-01T06:00:00Z"), offsetMs: 10800_000 },
-  { fromUTC: Date.parse("2026-11-01T06:00:00Z"), untilUTC: Date.parse("2026-12-31T22:00:00Z"), offsetMs: 7200_000 },
+  // 2026-11-01 → 2027-03-14 et été 2027 : PROVISOIRE, déduit de la règle suivie par FTMO depuis 2023
+  // (heure serveur alignée sur l'heure d'été américaine : 2e dimanche de mars, 1er dimanche de novembre).
+  // À confirmer par les Trading Updates FTMO de mars et novembre 2027 (ajouté le 04/12/2026).
+  { fromUTC: Date.parse("2026-11-01T06:00:00Z"), untilUTC: Date.parse("2027-03-14T07:00:00Z"), offsetMs: 7200_000 },
+  { fromUTC: Date.parse("2027-03-14T07:00:00Z"), untilUTC: Date.parse("2027-11-07T06:00:00Z"), offsetMs: 10800_000 },
 ] as const;
 
 export function ftmoServerOffsetMs(utc: number): number {

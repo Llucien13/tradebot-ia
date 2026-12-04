@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, Layers, Pause, Play, PieChart, Target, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
+import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
 import { GOLD_M15_CAPITAL_OPTIONS, type GoldM15State } from "@/lib/paper/gold-m15-model";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
@@ -44,12 +45,16 @@ export function SystemStatus() {
   const barAge = market?.lastBar ? Math.round((now - Date.parse(market.lastBar)) / 60000) - 15 : null;
   const periodEnd = FTMO_SERVER_PERIODS[FTMO_SERVER_PERIODS.length - 1].untilUTC;
   const daysLeft = Math.floor((periodEnd - now) / 86_400_000);
+  const newsActive = (gold?.rules.cloudOverlay.newsFilter ?? "NFP_CPI_FOMC_30MIN") === "NFP_CPI_FOMC_30MIN";
+  const upcoming = nextNews(now);
+  const newsDaysLeft = Math.floor((NEWS_COVERAGE.untilUTC - now) / 86_400_000);
+  const newsValue = !newsActive ? "Non actif sur ce compte" : newsDaysLeft < 0 ? "Calendrier à prolonger" : upcoming ? `Actif · prochaine : ${upcoming.kind} ${dateTime(upcoming.timeUTC)}` : "Actif";
   return <Panel title="État du système" icon={Activity}>
     <StatusLine label="Moteur PAPER" level={!gold ? "off" : gold.running ? "ok" : "warn"} value={!gold ? "Compte non créé" : gold.running ? "En marche" : "Arrêté (démarrage manuel)"} />
     <StatusLine label="Planificateur (15 min)" level={passAge == null ? "off" : passAge <= 35 ? "ok" : "bad"} value={passAge == null ? "Aucun passage enregistré" : `Dernier passage il y a ${passAge} min`} />
     <StatusLine label="Flux Twelve Data" level={barAge == null ? "off" : !open ? "ok" : barAge <= 30 ? "ok" : "warn"} value={barAge == null ? "N/A" : !open ? "Marché fermé" : `Dernière bougie il y a ${Math.max(0, barAge)} min`} />
-    <StatusLine label="Filtre actualités" level="warn" value="Non actif (prévu)" />
-    <StatusLine label="Heure serveur FTMO" level={daysLeft < 0 ? "bad" : daysLeft < 21 ? "warn" : "ok"} value={daysLeft < 0 ? "Période dépassée : moteur arrêté" : `Confirmée encore ${daysLeft} j`} />
+    <StatusLine label="Filtre actualités ±30 min" level={!newsActive || newsDaysLeft < 0 ? "bad" : newsDaysLeft < 21 ? "warn" : "ok"} value={newsValue} />
+    <StatusLine label="Heure serveur FTMO" level={daysLeft < 0 ? "bad" : daysLeft < 21 ? "warn" : "ok"} value={daysLeft < 0 ? "Période dépassée : moteur arrêté" : `Calendrier valable encore ${daysLeft} j`} />
     <StatusLine label="LIVE" level="ok" value="Désactivé · aucun ordre réel" />
   </Panel>;
 }

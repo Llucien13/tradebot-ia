@@ -106,7 +106,10 @@ try {
   const winter = Date.parse("2026-12-01T10:00:00Z"), summer = Date.parse("2026-07-01T10:00:00Z");
   check(signals.ftmoServerOffsetMs(winter) === 7200_000 && signals.ftmoServerOffsetMs(summer) === 10800_000, "FTMO server offset follows the confirmed GMT+2 / GMT+3 periods.");
   let refused = false;
-  try { signals.ftmoServerOffsetMs(Date.parse("2027-01-04T10:00:00Z")); } catch { refused = true; }
+  check(signals.ftmoServerOffsetMs(Date.parse("2027-01-04T10:00:00Z")) === 7200_000 && signals.ftmoServerOffsetMs(Date.parse("2027-03-14T06:59:00Z")) === 7200_000
+    && signals.ftmoServerOffsetMs(Date.parse("2027-03-14T07:00:00Z")) === 10800_000 && signals.ftmoServerOffsetMs(Date.parse("2027-11-07T05:59:00Z")) === 10800_000,
+    "Provisional 2027 periods follow the US daylight-saving rule (14 Mar / 7 Nov 2027).");
+  try { signals.ftmoServerOffsetMs(Date.parse("2027-11-07T06:00:00Z")); } catch { refused = true; }
   check(refused, "No server offset is guessed outside the confirmed periods.");
 
   const engineChecks = await import("./gold-m15-engine-checks.mjs");

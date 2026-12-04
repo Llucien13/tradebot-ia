@@ -43,7 +43,14 @@ export async function run(vite, check) {
   check(engine.goldFeePerLotUSD(model.goldRulesSnapshot()) === 46, "Costs per lot: (spread 0.30 + 2 x slippage 0.05) x 100 oz + 2 x 3 USD commission = 46 USD.");
   check(R.reference.takeProfitR === 2.5 && R.reference.expiryBars === 32 && R.reference.riskPercent === 0.5 && R.reference.atrStopMultiplier === 2.5, "Reference: TP 2.5R, expiry 32 M15 bars, risk 0.5 %, SL 2.5 x ATR14.");
   check(R.cloudOverlay.maxPositions === 2 && R.cloudOverlay.maxOpenRiskPercent === 1 && R.cloudOverlay.dailyLossBlockEUR === 300, "Cloud overlay: 2 positions, 1 % open risk, 300 € daily block.");
-  check(R.cloudOverlay.newsFilter === "NOT_IMPLEMENTED", "The news filter is explicitly reported as not implemented.");
+  check(R.cloudOverlay.newsFilter === "NFP_CPI_FOMC_30MIN", "The news filter (NFP, CPI, FOMC ±30 min) is active in the account rules.");
+  const news = await vite.ssrLoadModule("/src/lib/paper/gold-m15-news.ts");
+  const nfp = Date.parse("2026-12-04T13:30:00Z");
+  check(news.NEWS_EVENTS.some(e => e.kind === "NFP" && e.timeUTC === nfp), "NFP of 4 Dec 2026 at 08:30 New York = 13:30 UTC.");
+  check(news.newYorkToUTC("2027-03-17", "14:00") === Date.parse("2027-03-17T18:00:00Z") && news.newYorkToUTC("2027-01-27", "14:00") === Date.parse("2027-01-27T19:00:00Z"), "New York -> UTC follows US daylight saving (FOMC 14:00 ET = 19:00 UTC in winter, 18:00 UTC from 14 Mar 2027).");
+  check(news.newsBlocking(nfp - 30 * 60_000)?.kind === "NFP" && news.newsBlocking(nfp + 30 * 60_000)?.kind === "NFP" && news.newsBlocking(nfp - 31 * 60_000) === null && news.newsBlocking(nfp + 31 * 60_000) === null, "News window: entries blocked exactly from 30 min before to 30 min after.");
+  const sigNews = model.createGoldM15State(20000, nfp - 1400 * M15);
+  check(engine && sigNews.rules.cloudOverlay.newsFilter === "NFP_CPI_FOMC_30MIN", "New GOLD M15 accounts store the active news filter in their rules.");
   check(model.GOLD_M15_CREDITS.perDay <= model.GOLD_M15_CREDITS.dailyLimit && model.GOLD_M15_CREDITS.perDay === 194, `Twelve Data: ${model.GOLD_M15_CREDITS.perDay} credits/day (2 x (96 + 1 Vercel cycle)) <= 800.`);
 
   // A. Entry at the next M15 open, sizing on 20 000 €, TP 2.5R, P&L with costs and EUR/USD.

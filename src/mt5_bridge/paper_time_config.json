@@ -33,9 +33,15 @@
     },
     {
       "fromUTC": "2026-11-01T06:00:00+00:00",
-      "untilUTC": "2026-12-31T22:00:00+00:00",
+      "untilUTC": "2027-03-14T07:00:00+00:00",
       "offsetSeconds": 7200
+    },
+    {
+      "fromUTC": "2027-03-14T07:00:00+00:00",
+      "untilUTC": "2027-11-07T06:00:00+00:00",
+      "offsetSeconds": 10800
     }
   ],
-  "validityNote": "Periodes historiques bornees, aucun decalage deduit automatiquement."
+  "validityNote": "Periodes historiques bornees, aucun decalage deduit automatiquement.",
+  "provisionalNote": "Periodes 2026-11-01 -> 2027-11-07 provisoires (regle heure d'ete US suivie par FTMO depuis 2023), a confirmer par les Trading Updates FTMO de mars et novembre 2027."
 }

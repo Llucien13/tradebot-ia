@@ -37,7 +37,8 @@ export const GOLD_M15_RULES = {
     sessionsUTC: [{ name: "Londres", from: 7, to: 16 }, { name: "New York", from: 13, to: 22 }],
     fridayLastEntryHourUTC: 19,
     weekendCloseUTC: { weekday: 5, hour: 20, minute: 45 },
-    newsFilter: "NOT_IMPLEMENTED",
+    /** NFP, CPI, FOMC : aucune nouvelle entrée 30 min avant / après (gold-m15-news.ts). */
+    newsFilter: "NFP_CPI_FOMC_30MIN",
   },
 } as const;
 
@@ -77,7 +78,7 @@ export const goldRulesSchema = z.object({
     dailyLossBlockEUR: finite.positive(), dailyLossMode: z.literal("BLOCK_NEW_ENTRIES"), dayTimeZone: z.literal("Europe/Paris"),
     sessionsUTC: z.array(sessionSchema).min(1), fridayLastEntryHourUTC: z.number().int().min(0).max(23),
     weekendCloseUTC: z.object({ weekday: z.number().int(), hour: z.number().int(), minute: z.number().int() }),
-    newsFilter: z.literal("NOT_IMPLEMENTED"),
+    newsFilter: z.enum(["NOT_IMPLEMENTED", "NFP_CPI_FOMC_30MIN"]),
   }),
 });
 

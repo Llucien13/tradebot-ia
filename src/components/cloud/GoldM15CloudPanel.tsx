@@ -31,10 +31,10 @@ export default function GoldM15CloudPanel({ state, revision, lastCycleAt, busy, 
   const recentSignals = state.signals.slice(-10).reverse();
 
   return <div className="space-y-6">
-    <p role="alert" className="flex gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-100">
+    {state.rules.cloudOverlay.newsFilter !== "NFP_CPI_FOMC_30MIN" && <p role="alert" className="flex gap-3 rounded-xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-100">
       <AlertTriangle size={18} className="mt-0.5 shrink-0" />
-      <span><strong>Filtre actualités NFP / CPI / Fed : DÉSACTIVÉ (pas encore implémenté).</strong> Le moteur peut ouvrir une position PAPER pendant une annonce. Aucun calendrier économique n’est consulté.</span>
-    </p>
+      <span><strong>Filtre actualités NFP / CPI / Fed : non actif sur ce compte.</strong> Le moteur peut ouvrir une position PAPER pendant une annonce.</span>
+    </p>}
 
     <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {[
@@ -83,7 +83,7 @@ export default function GoldM15CloudPanel({ state, revision, lastCycleAt, busy, 
             <li>{overlay.maxPositions} positions max · risque ouvert ≤ {overlay.maxOpenRiskPercent} %</li>
             <li>Perte du jour ≥ {overlay.dailyLossBlockEUR} € : blocage des nouvelles entrées (les positions ouvertes ne sont pas fermées)</li>
             <li>Sessions Londres / New York (07:00–22:00 UTC) · pas d’entrée le vendredi après {overlay.fridayLastEntryHourUTC}:00 UTC · clôture le vendredi à 21:00 UTC</li>
-            <li className="text-amber-200">Filtre actualités : désactivé (non implémenté)</li>
+            <li>Filtre actualités : {state.rules.cloudOverlay.newsFilter === "NFP_CPI_FOMC_30MIN" ? "NFP, CPI, Fed — pas d’entrée ±30 min" : "non actif sur ce compte"}</li>
           </ul>
         </div>
       </div>

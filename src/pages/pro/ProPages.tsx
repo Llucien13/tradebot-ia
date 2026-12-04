@@ -99,7 +99,7 @@ export function ProStrategy() {
       <Row label="Perte du jour" value={`${money(o.dailyLossBlockEUR)} → nouvelles entrées bloquées`} />
       <Row label="Sessions" value="Londres / New York (07:00–22:00 UTC)" />
       <Row label="Vendredi" value={`aucune entrée après ${o.fridayLastEntryHourUTC}:00 UTC, clôture 20:45 UTC`} />
-      <Row label="Filtre actualités" value="Non actif (prévu)" />
+      <Row label="Filtre actualités" value={o.newsFilter === "NFP_CPI_FOMC_30MIN" ? "NFP, CPI, Fed : pas d’entrée ±30 min" : "Non actif sur ce compte"} />
       <Row label="LIVE" value="OFF · aucun ordre réel" />
     </Panel>
   </div>;
