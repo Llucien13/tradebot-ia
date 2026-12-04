@@ -4,6 +4,7 @@ import {
   readCloudMarket,
   readCloudPaperJournal,
   readCloudPaperSession,
+  hasStoredCloudSession,
   readCloudPaperState,
   setCloudPaperRunning,
   setupGoldM15CloudPaper,
@@ -95,7 +96,13 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     let alive = true;
     readCloudPaperSession()
       .then(stored => { if (alive && stored) setSession(stored); })
-      .catch(reason => { if (alive) setError(message(reason, "Vérification de la session impossible.")); })
+      .catch(reason => {
+        if (!alive) return;
+        // Réseau absent ou lent au lancement : on garde la session enregistrée au lieu de
+        // renvoyer vers l'écran de connexion ; seule une session réellement expirée déconnecte.
+        if (hasStoredCloudSession() && !(reason instanceof Error && reason.message.includes("Session Cloud expirée"))) setSession({ authenticated: true });
+        else setError(message(reason, "Vérification de la session impossible."));
+      })
       .finally(() => { if (alive) setChecking(false); });
     return () => { alive = false; };
   }, []);

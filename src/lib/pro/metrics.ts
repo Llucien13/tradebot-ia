@@ -43,6 +43,10 @@ export interface GoldMetrics {
   pnlWeek: number;
   pnlMonth: number;
   byDay: Map<string, number>;
+  /** Nombre de trades clôturés par jour (heure de Paris). */
+  countByDay: Map<string, number>;
+  /** Trades gagnants par jour (heure de Paris). */
+  winsByDay: Map<string, number>;
 }
 
 export function goldMetrics(state: GoldM15State, now = Date.now()): GoldMetrics {
@@ -63,10 +67,14 @@ export function goldMetrics(state: GoldM15State, now = Date.now()): GoldMetrics 
 
   const today = parisDay(now).key, month = parisDay(now).month, week = parisWeekStart(now);
   const byDay = new Map<string, number>();
+  const countByDay = new Map<string, number>();
+  const winsByDay = new Map<string, number>();
   let pnlToday = 0, pnlWeek = 0, pnlMonth = 0;
   for (const trade of trades) {
     const day = parisDay(trade.exitTime);
     byDay.set(day.key, (byDay.get(day.key) ?? 0) + trade.pnlEUR);
+    countByDay.set(day.key, (countByDay.get(day.key) ?? 0) + 1);
+    if (trade.pnlEUR > 0) winsByDay.set(day.key, (winsByDay.get(day.key) ?? 0) + 1);
     if (day.key === today) pnlToday += trade.pnlEUR;
     if (day.month === month) pnlMonth += trade.pnlEUR;
     if (parisWeekStart(trade.exitTime) === week) pnlWeek += trade.pnlEUR;
@@ -93,7 +101,7 @@ export function goldMetrics(state: GoldM15State, now = Date.now()): GoldMetrics 
     wins: winsList.length,
     losses: lossesList.length,
     neutral: trades.length - winsList.length - lossesList.length,
-    pnlToday, pnlWeek, pnlMonth, byDay,
+    pnlToday, pnlWeek, pnlMonth, byDay, countByDay, winsByDay,
   };
 }
 

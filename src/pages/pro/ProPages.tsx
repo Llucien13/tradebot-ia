@@ -16,7 +16,7 @@ export function ProHome() {
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
       <GoldChart height={340} />
-      <div className="space-y-4"><SystemStatus /><PerformancePanel /></div>
+      <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
     <div className="grid gap-4 lg:grid-cols-2"><PositionsList /><TradesList limit={6} /></div>
   </>;

@@ -119,6 +119,15 @@ function authenticatedSession(session: Session | null): CloudPaperSession | null
   return session ? { authenticated: true } : null;
 }
 
+/** Une session est enregistrée sur l'appareil (même si le réseau ne permet pas de la vérifier). */
+export function hasStoredCloudSession(): boolean {
+  try {
+    return typeof window !== "undefined" && Boolean(window.localStorage.getItem(storageKey));
+  } catch {
+    return false;
+  }
+}
+
 export async function readCloudPaperSession(): Promise<CloudPaperSession | null> {
   const client = await cloudAuthClient();
   const { data, error } = await client.auth.getSession();

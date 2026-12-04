@@ -129,32 +129,95 @@ export function TradesList({ limit }: { limit?: number }) {
   </Panel>;
 }
 
+/** Calendrier de suivi : gain / perte et nombre de trades par jour, total par semaine et par mois (heure de Paris). */
 export function MonthCalendar() {
   const m = useGoldMetrics();
-  const now = new Date();
+  const todayParis = parisDay(Date.now());
   const [offset, setOffset] = useState(0);
-  const ref = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+  const [selected, setSelected] = useState<string | null>(null);
+  const [ty, tm] = todayParis.key.split("-").map(Number);
+  const ref = new Date(Date.UTC(ty, tm - 1 + offset, 1));
   const year = ref.getUTCFullYear(), month = ref.getUTCMonth();
   const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
-  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const lead = (ref.getUTCDay() + 6) % 7;
   const label = ref.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
-  const today = parisDay(Date.now()).key;
-  return <Panel title="Calendrier" icon={CalendarDays} action={<div className="flex items-center gap-2 text-xs">
-    <button onClick={() => setOffset(o => o - 1)} className="min-h-9 rounded-lg px-2 text-violet-200 hover:bg-white/5" aria-label="Mois précédent">‹</button>
-    <span className="capitalize text-violet-100">{label}</span>
-    <button onClick={() => setOffset(o => Math.min(0, o + 1))} className="min-h-9 rounded-lg px-2 text-violet-200 hover:bg-white/5" aria-label="Mois suivant">›</button>
+  const keyOf = (d: number) => `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const pnlOf = (k: string) => m?.byDay.get(k);
+  const countOf = (k: string) => m?.countByDay.get(k) ?? 0;
+
+  const cells: (number | null)[] = [...Array.from({ length: lead }, () => null), ...Array.from({ length: days }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  const weeks = Array.from({ length: cells.length / 7 }, (_, w) => cells.slice(w * 7, w * 7 + 7));
+
+  let monthPnl = 0, monthTrades = 0, greenDays = 0, redDays = 0;
+  for (let d = 1; d <= days; d++) {
+    const k = keyOf(d), p = pnlOf(k);
+    if (p == null) continue;
+    monthPnl += p; monthTrades += countOf(k);
+    if (p > 0) greenDays++; else if (p < 0) redDays++;
+  }
+  const isCurrent = offset === 0;
+  const tone = (p: number | null | undefined) => p == null || p === 0 ? "text-violet-100" : p > 0 ? "text-emerald-400" : "text-rose-400";
+  const sel = selected && selected.startsWith(keyOf(1).slice(0, 7)) ? selected : null;
+  const selDate = sel ? new Date(`${sel}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "";
+
+  return <Panel title="Calendrier" icon={CalendarDays} action={<div className="flex items-center gap-1 text-xs">
+    <button onClick={() => { setOffset(o => o - 1); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5" aria-label="Mois précédent">‹</button>
+    <span className="min-w-24 text-center capitalize text-violet-100">{label}</span>
+    <button disabled={isCurrent} onClick={() => { setOffset(o => Math.min(0, o + 1)); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5 disabled:opacity-30" aria-label="Mois suivant">›</button>
   </div>}>
-    <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-violet-200/50">{["L", "M", "M", "J", "V", "S", "D"].map((d, i) => <span key={i}>{d}</span>)}</div>
-    <div className="mt-1 grid grid-cols-7 gap-1">
-      {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
-      {Array.from({ length: days }, (_, i) => {
-        const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`;
-        const pnl = m?.byDay.get(key);
-        const cls = pnl == null ? "bg-white/[0.03] text-violet-100/40" : pnl > 0 ? "bg-emerald-500/20 text-emerald-200" : pnl < 0 ? "bg-rose-500/20 text-rose-200" : "bg-white/10 text-violet-100";
-        return <div key={key} title={pnl == null ? "Aucun trade" : money(pnl, true)} className={`flex aspect-square flex-col items-center justify-center rounded-lg text-[11px] ${cls} ${key === today ? "ring-1 ring-violet-400" : ""}`}>
-          <span>{i + 1}</span>{pnl != null && <span className="hidden text-[9px] tabular-nums sm:block">{Math.round(pnl)}€</span>}
+    <div className="grid grid-cols-3 gap-2 text-center">
+      {(isCurrent ? [
+        ["Aujourd’hui", m?.pnlToday ?? 0, countOf(todayParis.key)],
+        ["Cette semaine", m?.pnlWeek ?? 0, null],
+        ["Ce mois", monthPnl, monthTrades],
+      ] as const : [
+        ["Mois", monthPnl, monthTrades],
+        ["Jours gagnants", null, greenDays],
+        ["Jours perdants", null, redDays],
+      ] as const).map(([title, value, count]) => <div key={title} className="rounded-xl border border-white/5 bg-black/20 px-2 py-2.5">
+        <p className="text-[10px] uppercase tracking-wide text-violet-200/60">{title}</p>
+        {value != null && <p className={`mt-1 text-sm font-semibold tabular-nums ${tone(value)}`}>{money(value, true)}</p>}
+        {count != null && <p className={value != null ? "text-[10px] text-violet-200/60" : "mt-1 text-sm font-semibold text-violet-100"}>{value != null ? `${count} trade${count > 1 ? "s" : ""}` : count}</p>}
+      </div>)}
+    </div>
+
+    <div className="mt-4 grid grid-cols-[repeat(7,minmax(0,1fr))_minmax(0,1.25fr)] gap-1 text-center text-[10px] text-violet-200/50">
+      {["L", "M", "M", "J", "V", "S", "D", "Sem."].map((d, i) => <span key={i}>{d}</span>)}
+    </div>
+    <div className="mt-1 space-y-1">
+      {weeks.map((week, w) => {
+        const weekKeys = week.filter((d): d is number => d != null).map(keyOf);
+        const wPnl = weekKeys.reduce((a, k) => a + (pnlOf(k) ?? 0), 0);
+        const wCount = weekKeys.reduce((a, k) => a + countOf(k), 0);
+        return <div key={w} className="grid grid-cols-[repeat(7,minmax(0,1fr))_minmax(0,1.25fr)] gap-1">
+          {week.map((d, i) => {
+            if (d == null) return <span key={i} />;
+            const k = keyOf(d), p = pnlOf(k), n = countOf(k);
+            const bg = p == null ? "bg-white/[0.03]" : p > 0 ? "bg-emerald-500/20" : p < 0 ? "bg-rose-500/20" : "bg-white/10";
+            return <button key={i} onClick={() => setSelected(k)} aria-label={`${d} : ${p == null ? "aucun trade" : `${money(p, true)}, ${n} trade${n > 1 ? "s" : ""}`}`}
+              className={`flex min-h-14 flex-col items-center justify-center rounded-lg px-0.5 ${bg} ${k === todayParis.key ? "ring-1 ring-violet-400" : ""} ${k === sel ? "outline outline-1 outline-white/60" : ""}`}>
+              <span className={`text-[11px] ${p == null ? "text-violet-100/40" : "text-violet-50"}`}>{d}</span>
+              {p != null && <span className={`text-[9px] font-semibold leading-tight tabular-nums ${tone(p)}`}>{p > 0 ? "+" : ""}{Math.round(p)}€</span>}
+              {n > 0 && <span className="text-[8px] leading-tight text-violet-200/70">{n} tr.</span>}
+            </button>;
+          })}
+          <div className="flex min-h-14 flex-col items-center justify-center rounded-lg border border-violet-500/20 bg-violet-500/10 px-0.5">
+            <span className={`text-[10px] font-semibold tabular-nums ${wCount ? tone(wPnl) : "text-violet-100/40"}`}>{wCount ? `${wPnl > 0 ? "+" : ""}${Math.round(wPnl)}€` : "—"}</span>
+            {wCount > 0 && <span className="text-[8px] text-violet-200/70">{wCount} tr.</span>}
+          </div>
         </div>;
       })}
+    </div>
+
+    <div className="mt-3 rounded-xl bg-black/20 px-3 py-2.5 text-xs">
+      {sel ? <div className="flex items-center justify-between gap-3">
+        <span className="capitalize text-violet-100">{selDate}</span>
+        <span className="text-right">{pnlOf(sel) == null ? <span className="text-violet-200/60">Aucun trade</span> : <>
+          <span className={`font-semibold tabular-nums ${tone(pnlOf(sel))}`}>{money(pnlOf(sel) ?? 0, true)}</span>
+          <span className="ml-2 text-violet-200/60">{countOf(sel)} trade{countOf(sel) > 1 ? "s" : ""} · {m?.winsByDay.get(sel) ?? 0} gagnant{(m?.winsByDay.get(sel) ?? 0) > 1 ? "s" : ""}</span>
+        </>}</span>
+      </div> : <span className="text-violet-200/60">Touchez un jour pour voir le détail. Résultats des trades clôturés, heure de Paris.</span>}
     </div>
   </Panel>;
 }
