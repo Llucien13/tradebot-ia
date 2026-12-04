@@ -138,3 +138,9 @@
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
 }
+/* Export PDF (« PDF / Imprimer ») : on garde le thème, sans les menus. */
+@media print {
+  nav, header button, aside { display: none !important; }
+  body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  main { padding-bottom: 0 !important; }
+}

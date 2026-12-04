@@ -1,8 +1,10 @@
 import { Link } from "react-router-dom";
-import { BookOpen, ChevronRight, LogOut, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
+import { EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel } from "@/components/pro/extras";
+import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
 import { dateTime, money, pct } from "@/lib/pro/metrics";
@@ -12,20 +14,26 @@ import { dateTime, money, pct } from "@/lib/pro/metrics";
 export function ProHome() {
   const { snapshot } = useCloud();
   return <>
+    <NotificationsBanner />
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
-    <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
       <GoldChart height={340} />
       <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
-    <div className="grid gap-4 lg:grid-cols-2"><PositionsList /><TradesList limit={6} /></div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><TradesList limit={6} /></div>
   </>;
+}
+
+export function ProManual() {
+  return <ManualTradesPanel />;
 }
 
 export function ProTrading() {
   return <>
     <GoldChart height={460} />
-    <div className="grid gap-4 lg:grid-cols-2"><PositionsList /><EngineControl /></div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
   </>;
 }
 
@@ -57,7 +65,7 @@ export function ProJournal() {
 export function ProStats() {
   const m = useGoldMetrics();
   return <>
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
       <PerformancePanel />
       <StrategyStats />
       <Panel title="Répartition des trades" icon={Target}>
@@ -73,8 +81,10 @@ export function ProStats() {
         </div>
       </Panel>
     </div>
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><EquityChart height={260} /><FtmoChallenge /></div>
     <MonthCalendar />
     <TradesList limit={20} />
+    <ExportPanel />
   </>;
 }
 
@@ -82,7 +92,7 @@ export function ProStrategy() {
   const { gold } = useCloud();
   const r = (gold?.rules ?? GOLD_M15_RULES).reference;
   const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
-  return <div className="grid gap-4 lg:grid-cols-2">
+  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
     <Panel title="GOLD M15 · référence figée" icon={Target}>
       <Row label="Signal" value={`Cassure ${r.breakoutBars} bougies M15`} />
       <Row label="Filtres" value={`EMA ${r.emaFast}/${r.emaSlow} · momentum M30/H4/D1`} />
@@ -107,8 +117,9 @@ export function ProStrategy() {
 
 export function ProSettings() {
   const { gold, snapshot, logout } = useCloud();
-  return <div className="grid gap-4 lg:grid-cols-2">
+  return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
     <EngineControl />
+    <NotificationsPanel />
     <Panel title="Compte" icon={Settings}>
       <Row label="Capital initial" value={money(gold?.account.initialCapital ?? null)} />
       <Row label="Créé le" value={dateTime(gold?.account.createdAt)} />
@@ -125,6 +136,7 @@ export function ProSettings() {
 export function ProMore() {
   const items = [
     { to: "/journal", label: "Journal", icon: BookOpen },
+    { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
     { to: "/strategie", label: "Stratégie", icon: Target },
     { to: "/parametres", label: "Paramètres", icon: Settings },
   ];

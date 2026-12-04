@@ -12,6 +12,7 @@ import {
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
+import { dailySummaryMessage, goldCycleMessages, isDailySummaryCycle, sendPushToUser } from "../../../utils/cloud-push";
 
 // Called every 15 minutes by the Supabase scheduler (pg_cron) and GitHub Actions (backup),
 // and once a day by the Vercel cron.
@@ -27,7 +28,7 @@ export default defineHandler(async event => {
     account.kind === "GOLD_M15" && (account.running || account.state.positions.length > 0));
   if (!legacy.length && !goldConfigured) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
 
-  let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0, marketBars = 0;
+  let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0, marketBars = 0, notified = 0;
 
   if (goldConfigured) {
     // Même téléchargement que le moteur (2 crédits Twelve Data) : il alimente aussi le graphique,
@@ -42,8 +43,13 @@ export default defineHandler(async event => {
       try {
         const next = advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
-        if (await commitCloudPaperCycle(settings, account, next, cloudGoldEventsForCycle(account.state, next))) committed++;
-        else conflicts++;
+        if (await commitCloudPaperCycle(settings, account, next, cloudGoldEventsForCycle(account.state, next))) {
+          committed++;
+          // Notifications best-effort : une erreur d'envoi n'annule jamais le cycle.
+          const messages = goldCycleMessages(account.state, next);
+          if (isDailySummaryCycle(feed.fetchedAt)) messages.push(dailySummaryMessage(next, feed.fetchedAt));
+          notified += await sendPushToUser(settings, account.user_id, messages);
+        } else conflicts++;
       } catch (error) {
         errors++;
         console.error("Cycle GOLD M15 refusé :", error instanceof Error ? error.message : "erreur inconnue");
@@ -74,6 +80,7 @@ export default defineHandler(async event => {
     errors,
     barsProcessed,
     marketBars,
+    notified,
     ...(waitingForFreshMarketData ? { waitingForFreshMarketData } : {}),
   };
 });

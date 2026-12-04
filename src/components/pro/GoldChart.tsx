@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CandlestickSeries, ColorType, createChart, LineSeries, LineStyle, type IChartApi, type ISeriesApi, type IPriceLine, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickSeries, ColorType, createChart, createSeriesMarkers, LineSeries, LineStyle, type IChartApi, type ISeriesApi, type ISeriesMarkersPluginApi, type IPriceLine, type SeriesMarker, type Time, type UTCTimestamp } from "lightweight-charts";
 import { CandlestickChart } from "lucide-react";
 import { aggregateBars, CHART_TIMEFRAMES, ema, toParisChartTime, type ChartTimeframe } from "@/lib/pro/candles";
 import { dateTime, price } from "@/lib/pro/metrics";
@@ -16,6 +16,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
   const chart = useRef<IChartApi | null>(null);
   const series = useRef<{ candles: ISeriesApi<"Candlestick">; ema20: ISeriesApi<"Line">; ema50: ISeriesApi<"Line"> } | null>(null);
   const lines = useRef<IPriceLine[]>([]);
+  const markers = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
 
   const bars = useMemo(() => market ? aggregateBars(market.candles, timeframe) : [], [market, timeframe]);
   const last = bars[bars.length - 1];
@@ -39,7 +40,8 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
       ema50: instance.addSeries(LineSeries, { color: "#c084fc", lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
     };
     chart.current = instance;
-    return () => { instance.remove(); chart.current = null; series.current = null; lines.current = []; };
+    markers.current = createSeriesMarkers(series.current.candles, []);
+    return () => { instance.remove(); chart.current = null; series.current = null; lines.current = []; markers.current = null; };
   }, []);
 
   useEffect(() => {
@@ -55,7 +57,28 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
       s.candles.createPriceLine({ price: p.sl, color: "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL" }),
       s.candles.createPriceLine({ price: p.tp, color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP" }),
     ]);
-  }, [bars, ema20, ema50, gold?.positions]);
+    // Flèches d'entrée et de sortie des trades du bot, calées sur la bougie de l'unité affichée.
+    if (markers.current && bars.length) {
+      const first = bars[0].time;
+      const snap = (ms: number) => {
+        const t = Math.floor(ms / 1000);
+        if (t < first) return null;
+        let lo = 0, hi = bars.length - 1;
+        while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].time <= t) lo = mid; else hi = mid - 1; }
+        return at(bars[lo].time);
+      };
+      const list: SeriesMarker<Time>[] = [];
+      for (const p of [...(gold?.trades ?? []), ...(gold?.positions ?? [])]) {
+        const time = snap(p.entryTime);
+        if (time !== null) list.push({ time, position: p.side === 1 ? "belowBar" : "aboveBar", shape: p.side === 1 ? "arrowUp" : "arrowDown", color: p.side === 1 ? "#22c55e" : "#f43f5e", text: p.side === 1 ? "BUY" : "SELL" });
+      }
+      for (const t of gold?.trades ?? []) {
+        const time = snap(t.exitTime);
+        if (time !== null) list.push({ time, position: "inBar", shape: "circle", color: t.pnlEUR >= 0 ? "#34d399" : "#fb7185", text: `${t.pnlEUR >= 0 ? "+" : ""}${Math.round(t.pnlEUR)}€` });
+      }
+      markers.current.setMarkers(list.sort((a, b) => (a.time as number) - (b.time as number)));
+    }
+  }, [bars, ema20, ema50, gold?.positions, gold?.trades]);
 
   // Vue par défaut : les dernières bougies seulement (zoom et défilement libres ensuite).
   useEffect(() => {

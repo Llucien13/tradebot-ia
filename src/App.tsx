@@ -9,7 +9,7 @@ import FTMO20K from "./pages/FTMO20K";
 import NotFound from "./pages/NotFound";
 import MonitorLayout from "./components/monitor/MonitorLayout";
 import ProLayout from "./components/pro/ProLayout";
-import { ProHome, ProJournal, ProMore, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading } from "./pages/pro/ProPages";
+import { ProHome, ProJournal, ProManual, ProMore, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading } from "./pages/pro/ProPages";
 
 const WorkspaceV85 = lazy(() => import("./pages/WorkspaceV85"));
 const MonitorPositions = lazy(() => import("./pages/MonitorPositions"));
@@ -39,6 +39,7 @@ const App = () => (
               <Route path="/positions" element={<ProPositions />} />
               <Route path="/journal" element={<ProJournal />} />
               <Route path="/statistiques" element={<ProStats />} />
+              <Route path="/mes-trades" element={<ProManual />} />
               <Route path="/strategie" element={<ProStrategy />} />
               <Route path="/parametres" element={<ProSettings />} />
               <Route path="/plus" element={<ProMore />} />

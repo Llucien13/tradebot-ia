@@ -1,0 +1,161 @@
+import { createHash, createECDH } from "node:crypto";
+import webpush from "web-push";
+import { z } from "zod";
+import { serviceRequest } from "./cloud-paper";
+import type { GoldM15State } from "../../src/lib/paper/gold-m15-model";
+import { exitLabels } from "../../src/lib/pro/metrics";
+
+// Notifications Web Push (iPhone en application d'écran d'accueil, PC). PAPER uniquement, LIVE OFF.
+// La clé VAPID est dérivée côté serveur d'un secret déjà présent (VAPID_PRIVATE_KEY si défini,
+// sinon CRON_SECRET) : aucune clé supplémentaire à stocker ni à manipuler. Si ce secret change,
+// les appareils doivent simplement réactiver les notifications.
+type Settings = Parameters<typeof serviceRequest>[0];
+
+export interface PushMessage {
+  title: string;
+  body: string;
+  tag?: string;
+  url?: string;
+}
+
+let vapidCache: { publicKey: string; privateKey: string } | null = null;
+
+export function vapidKeys() {
+  if (vapidCache) return vapidCache;
+  const explicit = process.env.VAPID_PRIVATE_KEY?.trim();
+  const seedSource = process.env.CRON_SECRET?.trim();
+  let privateKey: Buffer;
+  if (explicit) privateKey = Buffer.from(explicit, "base64url");
+  else if (seedSource && seedSource.length >= 16) privateKey = createHash("sha256").update(`tradebot-vapid-v1:${seedSource}`).digest();
+  else throw new Error("Clé de notification indisponible (secret serveur absent).");
+  const ecdh = createECDH("prime256v1");
+  ecdh.setPrivateKey(privateKey);
+  vapidCache = { publicKey: ecdh.getPublicKey().toString("base64url"), privateKey: privateKey.toString("base64url") };
+  return vapidCache;
+}
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().url().max(2048).refine(value => value.startsWith("https://"), "HTTPS requis"),
+  keys: z.object({ p256dh: z.string().min(16).max(256), auth: z.string().min(8).max(128) }),
+});
+
+const storedSchema = z.array(z.object({ endpoint: z.string(), p256dh: z.string(), auth: z.string() }));
+
+export async function savePushSubscription(settings: Settings, userId: string, sub: z.infer<typeof pushSubscriptionSchema>, userAgent?: string) {
+  await serviceRequest(settings, "cloud_push_subscriptions?on_conflict=endpoint", {
+    method: "POST",
+    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ endpoint: sub.endpoint, user_id: userId, p256dh: sub.keys.p256dh, auth: sub.keys.auth, user_agent: userAgent?.slice(0, 300) ?? null }),
+  });
+}
+
+export async function deletePushSubscription(settings: Settings, userId: string, endpoint: string) {
+  await serviceRequest(settings, `cloud_push_subscriptions?endpoint=eq.${encodeURIComponent(endpoint)}&user_id=eq.${encodeURIComponent(userId)}`, {
+    method: "DELETE",
+    headers: { Prefer: "return=minimal" },
+  });
+}
+
+export async function countPushSubscriptions(settings: Settings, userId: string): Promise<number> {
+  const rows = await serviceRequest<unknown>(settings, `cloud_push_subscriptions?select=endpoint&user_id=eq.${encodeURIComponent(userId)}`);
+  return Array.isArray(rows) ? rows.length : 0;
+}
+
+/** Envoie à tous les appareils de l'utilisateur ; supprime les abonnements expirés. Ne lève jamais. */
+export async function sendPushToUser(settings: Settings, userId: string, messages: PushMessage[]): Promise<number> {
+  if (!messages.length) return 0;
+  let sent = 0;
+  try {
+    const keys = vapidKeys();
+    const rows = storedSchema.parse(await serviceRequest<unknown>(settings, `cloud_push_subscriptions?select=endpoint,p256dh,auth&user_id=eq.${encodeURIComponent(userId)}`));
+    for (const row of rows) {
+      let ok = false;
+      for (const message of messages) {
+        try {
+          await webpush.sendNotification(
+            { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+            JSON.stringify({ url: "/", ...message }),
+            { vapidDetails: { subject: "https://tradebot-ia-1ab6.vercel.app", publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 3600, urgency: "high" },
+          );
+          sent++;
+          ok = true;
+        } catch (error) {
+          const status = (error as { statusCode?: number }).statusCode;
+          if (status === 404 || status === 410) {
+            await deletePushSubscription(settings, userId, row.endpoint).catch(() => undefined);
+            break;
+          }
+          console.error("Notification non envoyée :", status ?? "erreur réseau");
+        }
+      }
+      if (ok) {
+        await serviceRequest(settings, `cloud_push_subscriptions?endpoint=eq.${encodeURIComponent(row.endpoint)}`, {
+          method: "PATCH",
+          headers: { Prefer: "return=minimal" },
+          body: JSON.stringify({ last_success_at: new Date().toISOString() }),
+        }).catch(() => undefined);
+      }
+    }
+  } catch (error) {
+    console.error("Notifications indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
+  }
+  return sent;
+}
+
+const eur = (value: number, sign = false) =>
+  `${sign && value > 0 ? "+" : ""}${value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
+const px = (value: number) => value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+/** Notifications des positions ouvertes / clôturées pendant ce cycle. */
+export function goldCycleMessages(previous: GoldM15State, next: GoldM15State): PushMessage[] {
+  const messages: PushMessage[] = [];
+  const known = new Set([...previous.positions.map(p => p.id), ...previous.trades.map(t => t.id)]);
+  for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) {
+    messages.push({
+      title: `📈 Position ouverte · ${p.side === 1 ? "BUY" : "SELL"} or`,
+      body: `Entrée ${px(p.entry)} · SL ${px(p.sl)} · TP ${px(p.tp)} · ${p.lots} lot · risque ${eur(p.riskEUR)} (PAPER)`,
+      tag: `open-${p.id}`,
+    });
+  }
+  const knownTrades = new Set(previous.trades.map(t => t.id));
+  for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) {
+    messages.push({
+      title: `${t.pnlEUR >= 0 ? "✅" : "❌"} Position clôturée · ${eur(t.pnlEUR, true)}`,
+      body: `${t.side === 1 ? "BUY" : "SELL"} or ${px(t.entry)} → ${px(t.exit)} · ${exitLabels[t.reason]} · solde ${eur(next.balance)} (PAPER)`,
+      tag: `close-${t.id}`,
+    });
+  }
+  return messages;
+}
+
+const parisKey = (time: number) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
+
+/** Cycle du résumé quotidien : premier passage après 22:00 UTC, du lundi au vendredi. */
+export function isDailySummaryCycle(now: number) {
+  const d = new Date(now);
+  return d.getUTCDay() >= 1 && d.getUTCDay() <= 5 && d.getUTCHours() === 22 && d.getUTCMinutes() < 15;
+}
+
+export function dailySummaryMessage(state: GoldM15State, now: number): PushMessage {
+  const today = parisKey(now);
+  const trades = state.trades.filter(t => parisKey(t.exitTime) === today);
+  const pnl = trades.reduce((sum, t) => sum + t.pnlEUR, 0);
+  const wins = trades.filter(t => t.pnlEUR > 0).length;
+  const total = state.balance - state.account.initialCapital;
+  return {
+    title: `📊 Résumé du jour · ${eur(pnl, true)}`,
+    body: `${trades.length} trade${trades.length > 1 ? "s" : ""} clôturé${trades.length > 1 ? "s" : ""} (${wins} gagnant${wins > 1 ? "s" : ""}) · ${state.positions.length} position${state.positions.length > 1 ? "s" : ""} ouverte${state.positions.length > 1 ? "s" : ""} · total ${eur(total, true)} (PAPER)`,
+    tag: `summary-${today}`,
+  };
+}
+
+/** Marché de l'or ouvert (hors pause quotidienne 21:00–23:00 UTC et week-end). */
+export function goldTradingHours(now: number) {
+  const d = new Date(now);
+  const day = d.getUTCDay(), hour = d.getUTCHours();
+  if (day === 6) return false;
+  if (day === 0) return hour >= 23;
+  if (hour === 21 || hour === 22) return false;
+  if (day === 5) return hour < 21;
+  return true;
+}

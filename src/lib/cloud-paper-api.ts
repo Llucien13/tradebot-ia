@@ -305,3 +305,51 @@ export async function readCloudMarket(session: CloudPaperSession) {
   if (!parsed.success) throw new Error("Bougies XAU/USD invalides.");
   return { candles: parsed.data.candles as CloudMarketBar[], lastBar: parsed.data.lastBar ?? null, updatedAt: parsed.data.updatedAt ?? null };
 }
+
+export interface CloudPushResult { ok: boolean; sent?: number; devices: number }
+const pushResultSchema = z.object({ ok: z.boolean(), sent: z.number().int().optional(), devices: z.number().int() });
+
+/** Notifications de l'appareil : abonnement, désabonnement, test, état. */
+export async function cloudPushCommand(
+  session: CloudPaperSession,
+  body: { action: "subscribe"; subscription: PushSubscriptionJSON } | { action: "unsubscribe"; endpoint: string } | { action: "test" } | { action: "status" },
+): Promise<CloudPushResult> {
+  const parsed = pushResultSchema.safeParse(await cloudRequest<unknown>("/api/cloud-paper/push", session, "POST", body));
+  if (!parsed.success) throw new Error("Réponse des notifications illisible.");
+  return parsed.data;
+}
+
+export async function readCloudPushKey(): Promise<string> {
+  const response = await fetch("/api/cloud-paper/push-key", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error("Notifications indisponibles sur le serveur.");
+  const parsed = z.object({ publicKey: z.string().min(40).max(200) }).safeParse(await response.json());
+  if (!parsed.success) throw new Error("Clé de notification invalide.");
+  return parsed.data.publicKey;
+}
+
+export interface ManualTrade {
+  id: string; symbol: string; side: "BUY" | "SELL"; lots: number; entry: number; exit: number | null;
+  openedAt: number; closedAt: number | null; pnlEUR: number | null; note: string | null;
+}
+const manualListSchema = z.object({ trades: z.array(z.object({
+  id: z.string(), symbol: z.string(), side: z.enum(["BUY", "SELL"]), lots: z.number(), entry: z.number(), exit: z.number().nullable(),
+  openedAt: z.number(), closedAt: z.number().nullable(), pnlEUR: z.number().nullable(), note: z.string().nullable(),
+})) });
+
+export type ManualTradeCommand =
+  | { action: "create"; trade: { symbol: string; side: "BUY" | "SELL"; lots: number; entry: number; exit: number | null; openedAt: string; closedAt: string | null; pnlEUR: number | null; note: string | null } }
+  | { action: "close"; close: { id: string; exit: number; closedAt: string; pnlEUR: number } }
+  | { action: "delete"; id: string };
+
+/** Journal des trades manuels (aucun ordre envoyé). */
+export async function readManualTrades(session: CloudPaperSession): Promise<ManualTrade[]> {
+  const parsed = manualListSchema.safeParse(await cloudRequest<unknown>("/api/cloud-paper/manual", session));
+  if (!parsed.success) throw new Error("Journal manuel illisible.");
+  return parsed.data.trades as ManualTrade[];
+}
+
+export async function manualTradeCommand(session: CloudPaperSession, command: ManualTradeCommand): Promise<ManualTrade[]> {
+  const parsed = manualListSchema.safeParse(await cloudRequest<unknown>("/api/cloud-paper/manual", session, "POST", command));
+  if (!parsed.success) throw new Error("Journal manuel illisible.");
+  return parsed.data.trades as ManualTrade[];
+}

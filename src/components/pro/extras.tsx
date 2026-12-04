@@ -1,0 +1,214 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import { Bell, BellOff, BellRing, Download, Flag, LineChart, Printer } from "lucide-react";
+import { useCloud } from "@/lib/pro/cloud-context";
+import { toParisChartTime } from "@/lib/pro/candles";
+import { dateTime, exitLabels, money, parisDay, pct, price } from "@/lib/pro/metrics";
+import { cloudPushCommand } from "@/lib/cloud-paper-api";
+import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
+import type { GoldM15State } from "@/lib/paper/gold-m15-model";
+import { Panel, Pill } from "./ui";
+
+// Fonctions ajoutées le 04/12/2026 : notifications, suivi du challenge FTMO, courbe du capital, export.
+// PAPER uniquement, LIVE OFF : tout est calculé à partir de l'état réel du compte virtuel.
+
+/* ───────────── Notifications ───────────── */
+
+type PushState = "loading" | "on" | "off" | "denied" | "ios-install" | "unsupported";
+
+function usePushState() {
+  const [state, setState] = useState<PushState>("loading");
+  const refresh = async () => {
+    const support = pushSupport();
+    if (support !== "ok") { setState(support); return; }
+    if (Notification.permission === "denied") { setState("denied"); return; }
+    setState((await currentSubscription().catch(() => null)) ? "on" : "off");
+  };
+  useEffect(() => { void refresh(); }, []);
+  return { state, refresh };
+}
+
+export function NotificationsPanel() {
+  const { session } = useCloud();
+  const { state, refresh } = usePushState();
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState("");
+  const act = async (fn: () => Promise<string>) => {
+    if (!session) return;
+    setBusy(true); setInfo("");
+    try { setInfo(await fn()); } catch (error) { setInfo(error instanceof Error ? error.message : "Action impossible."); }
+    finally { setBusy(false); void refresh(); }
+  };
+  return <Panel title="Notifications" icon={Bell}>
+    <p className="text-sm text-violet-100/70">Une alerte à chaque ouverture et clôture de position, le résumé du jour vers 23 h, et une alerte si le bot s’arrête pendant les heures de marché.</p>
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      {state === "on" && <Pill tone="green"><BellRing size={12} />Activées sur cet appareil</Pill>}
+      {state === "off" && <Pill tone="gray"><BellOff size={12} />Désactivées sur cet appareil</Pill>}
+      {state === "denied" && <Pill tone="red">Refusées dans les réglages</Pill>}
+    </div>
+    {state === "ios-install" && <p className="mt-3 rounded-xl bg-amber-400/10 p-3 text-sm text-amber-100">Sur iPhone, ouvrez l’application depuis son icône sur l’écran d’accueil, puis revenez ici pour activer les notifications.</p>}
+    {state === "unsupported" && <p className="mt-3 text-sm text-amber-100">Ce navigateur ne prend pas en charge les notifications.</p>}
+    {state === "denied" && <p className="mt-3 text-sm text-violet-100/70">Autorisez-les dans Réglages → Notifications → TradeBot IA (iPhone) ou dans les paramètres du site (PC), puis revenez ici.</p>}
+    <div className="mt-4 flex flex-wrap gap-2">
+      {state === "off" && <button disabled={busy} onClick={() => void act(async () => { const r = await enablePush(session!); return r.sent ? "Notifications activées : une notification de bienvenue vient d’être envoyée." : "Notifications activées."; })}
+        className="flex min-h-11 items-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50"><Bell size={16} />Activer les notifications</button>}
+      {state === "on" && <>
+        <button disabled={busy} onClick={() => void act(async () => { const r = await cloudPushCommand(session!, { action: "test" }); return r.ok ? "Notification de test envoyée." : "Aucun appareil n’a reçu le test : désactivez puis réactivez."; })}
+          className="min-h-11 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">Envoyer un test</button>
+        <button disabled={busy} onClick={() => void act(async () => { await disablePush(session!); return "Notifications désactivées sur cet appareil."; })}
+          className="min-h-11 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50">Désactiver</button>
+      </>}
+    </div>
+    {info && <p className="mt-3 text-xs text-violet-100/80" role="status">{info}</p>}
+  </Panel>;
+}
+
+/** Bandeau discret sur l'Accueil tant que les notifications ne sont pas activées sur l'appareil. */
+export function NotificationsBanner() {
+  const { state } = usePushState();
+  if (state !== "off") return null;
+  return <a href="/parametres" className="flex items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-violet-600/15 px-4 py-3 text-sm text-violet-50">
+    <span className="flex items-center gap-2"><Bell size={16} className="text-violet-300" />Activez les notifications pour être prévenu de chaque trade.</span>
+    <span className="shrink-0 font-semibold text-violet-200">Activer ›</span>
+  </a>;
+}
+
+/* ───────────── Challenge FTMO (2-Step, phase 1) ───────────── */
+
+export const FTMO_RULES = { profitTargetPct: 10, maxDailyLossPct: 5, maxLossPct: 10, minTradingDays: 4 } as const;
+
+export function ftmoChallenge(state: GoldM15State, now = Date.now()) {
+  const initial = state.account.initialCapital;
+  const points = state.equity;
+  const equity = points[points.length - 1]?.equity ?? state.balance;
+  const today = parisDay(now).key;
+  let dayStart: number = initial, minToday = equity, minAll = Math.min(initial, equity);
+  for (const p of points) {
+    minAll = Math.min(minAll, p.equity);
+    if (parisDay(p.time).key < today) dayStart = p.equity;
+    else minToday = Math.min(minToday, p.equity);
+  }
+  const target = initial * FTMO_RULES.profitTargetPct / 100;
+  const dailyLimit = initial * FTMO_RULES.maxDailyLossPct / 100;
+  const totalLimit = initial * FTMO_RULES.maxLossPct / 100;
+  const profit = equity - initial;
+  const dailyLoss = Math.max(0, dayStart - minToday);
+  const totalLoss = Math.max(0, initial - minAll);
+  const days = new Set([...state.trades.map(t => parisDay(t.entryTime).key), ...state.positions.map(p => parisDay(p.entryTime).key)]).size;
+  const breached = dailyLoss >= dailyLimit || totalLoss >= totalLimit;
+  const passed = !breached && profit >= target && days >= FTMO_RULES.minTradingDays;
+  return { initial, equity, profit, target, dailyLoss, dailyLimit, totalLoss, totalLimit, days, breached, passed, dayStart };
+}
+
+function Bar({ value, max, tone }: { value: number; max: number; tone: "up" | "down" }) {
+  const ratio = Math.max(0, Math.min(1, max > 0 ? value / max : 0));
+  const color = tone === "up" ? "bg-emerald-500" : ratio > 0.8 ? "bg-rose-500" : ratio > 0.5 ? "bg-amber-400" : "bg-violet-400";
+  return <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${color}`} style={{ width: `${ratio * 100}%` }} /></div>;
+}
+
+export function FtmoChallenge() {
+  const { gold } = useCloud();
+  const c = useMemo(() => gold ? ftmoChallenge(gold) : null, [gold]);
+  return <Panel title="Challenge FTMO (simulation)" icon={Flag} action={c && <Pill tone={c.breached ? "red" : c.passed ? "green" : "violet"}>{c.breached ? "Limite dépassée" : c.passed ? "Objectif atteint" : "En cours"}</Pill>}>
+    {!c ? <p className="text-sm text-violet-100/60">Créez le compte PAPER pour suivre le challenge.</p> : <div className="space-y-3.5 text-sm">
+      <div>
+        <div className="flex justify-between"><span className="text-violet-100/80">Objectif +{FTMO_RULES.profitTargetPct} %</span><span className="tabular-nums text-white">{money(Math.max(0, c.profit))} / {money(c.target)}</span></div>
+        <Bar value={c.profit} max={c.target} tone="up" />
+      </div>
+      <div>
+        <div className="flex justify-between"><span className="text-violet-100/80">Perte du jour (max {FTMO_RULES.maxDailyLossPct} %)</span><span className="tabular-nums text-white">{money(c.dailyLoss)} / {money(c.dailyLimit)}</span></div>
+        <Bar value={c.dailyLoss} max={c.dailyLimit} tone="down" />
+      </div>
+      <div>
+        <div className="flex justify-between"><span className="text-violet-100/80">Perte totale (max {FTMO_RULES.maxLossPct} %)</span><span className="tabular-nums text-white">{money(c.totalLoss)} / {money(c.totalLimit)}</span></div>
+        <Bar value={c.totalLoss} max={c.totalLimit} tone="down" />
+      </div>
+      <div className="flex justify-between border-t border-white/5 pt-2.5"><span className="text-violet-100/80">Jours de trading (min {FTMO_RULES.minTradingDays})</span><span className="tabular-nums text-white">{c.days}</span></div>
+      <p className="text-[11px] leading-snug text-violet-200/50">Règles FTMO 2-Step phase 1 appliquées au compte PAPER, journées en heure de Paris (FTMO compte à minuit heure de Prague, identique en pratique). Simulation indicative, sans lien avec un compte FTMO réel.</p>
+    </div>}
+  </Panel>;
+}
+
+/* ───────────── Courbe du capital ───────────── */
+
+export function EquityChart({ height = 220 }: { height?: number }) {
+  const { gold } = useCloud();
+  const box = useRef<HTMLDivElement>(null);
+  const chart = useRef<IChartApi | null>(null);
+  const series = useRef<ISeriesApi<"Area"> | null>(null);
+
+  const data = useMemo(() => {
+    const byTime = new Map<number, number>();
+    for (const p of gold?.equity ?? []) byTime.set(toParisChartTime(Math.floor(p.time / 1000)), p.equity);
+    return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time: time as UTCTimestamp, value }));
+  }, [gold?.equity]);
+
+  useEffect(() => {
+    if (!box.current) return;
+    const instance = createChart(box.current, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#b8aedc", fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: "rgba(139,92,246,0.07)" } },
+      rightPriceScale: { borderColor: "rgba(139,92,246,0.2)" },
+      timeScale: { borderColor: "rgba(139,92,246,0.2)", timeVisible: true, secondsVisible: false },
+      handleScroll: false, handleScale: false,
+    });
+    series.current = instance.addSeries(AreaSeries, { lineColor: "#a78bfa", topColor: "rgba(139,92,246,0.35)", bottomColor: "rgba(139,92,246,0.02)", lineWidth: 2, priceLineVisible: false });
+    chart.current = instance;
+    return () => { instance.remove(); chart.current = null; series.current = null; };
+  }, []);
+
+  useEffect(() => {
+    const s = series.current;
+    if (!s || !gold) return;
+    s.setData(data);
+    s.priceScale().applyOptions({ autoScale: true });
+    const lines = [s.createPriceLine({ price: gold.account.initialCapital, color: "rgba(233,229,255,0.45)", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "Départ" })];
+    chart.current?.timeScale().fitContent();
+    return () => { for (const l of lines) s.removePriceLine(l); };
+  }, [data, gold]);
+
+  const last = data[data.length - 1]?.value;
+  const peak = data.reduce((m, p) => Math.max(m, p.value), gold?.account.initialCapital ?? 0);
+  const dd = last != null && peak > 0 ? (peak - last) / peak * 100 : 0;
+  return <Panel title="Courbe du capital" icon={LineChart} action={<span className="text-xs text-violet-200/70">Drawdown actuel <b className={dd > 0 ? "text-rose-300" : "text-white"}>{pct(dd)}</b></span>}>
+    <div ref={box} style={{ height }} className="w-full" />
+    {data.length < 2 && <p className="mt-2 text-xs text-violet-200/60">La courbe se dessine au fil des cycles (un point toutes les 15 min environ).</p>}
+  </Panel>;
+}
+
+/* ───────────── Export ───────────── */
+
+const csvCell = (value: unknown) => {
+  const text = value == null ? "" : String(value);
+  return /[";\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+};
+const num = (value: number, digits = 2) => value.toFixed(digits).replace(".", ",");
+
+export function tradesCsv(state: GoldM15State) {
+  const header = ["Ouverture (Paris)", "Clôture (Paris)", "Sens", "Lots", "Entrée", "Sortie", "SL", "TP", "Motif", "R", "Résultat EUR"];
+  const rows = state.trades.map(t => [dateTime(t.entryTime), dateTime(t.exitTime), t.side === 1 ? "BUY" : "SELL", num(t.lots), num(t.entry), num(t.exit), num(t.sl), num(t.tp), exitLabels[t.reason], num(t.r), num(t.pnlEUR)]);
+  // Point-virgule et BOM UTF-8 : ouverture directe dans Excel en français.
+  return "﻿" + [header, ...rows].map(r => r.map(csvCell).join(";")).join("\r\n");
+}
+
+export function ExportPanel() {
+  const { gold } = useCloud();
+  const download = () => {
+    if (!gold) return;
+    const blob = new Blob([tradesCsv(gold)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url; a.download = `TradeBot-trades-${parisDay(Date.now()).key}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+  return <Panel title="Exporter" icon={Download}>
+    <p className="text-sm text-violet-100/70">Tous les trades clôturés ({gold?.trades.length ?? 0}) en fichier Excel (CSV), ou la page en PDF via l’impression.</p>
+    <div className="mt-4 flex flex-wrap gap-2">
+      <button disabled={!gold?.trades.length} onClick={download} className="flex min-h-11 items-center gap-2 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-40"><Download size={16} />Excel (CSV)</button>
+      <button onClick={() => window.print()} className="flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><Printer size={16} />PDF / Imprimer</button>
+    </div>
+    {gold?.trades.length ? <p className="mt-2 text-[11px] text-violet-200/50">Dernier trade : {dateTime(gold.trades[gold.trades.length - 1].exitTime)} · {price(gold.trades[gold.trades.length - 1].exit)}</p> : null}
+  </Panel>;
+}
