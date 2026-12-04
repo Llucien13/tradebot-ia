@@ -276,3 +276,19 @@ export async function readCloudMonitorJournal(session: CloudPaperSession, offset
   if (!parsed.success) throw new Error("Journal du monitoring PC Cloud invalide.");
   return parsed.data;
 }
+
+/** Bougie compacte : [ouverture UTC en secondes, open, high, low, close]. */
+export type CloudMarketBar = [number, number, number, number, number];
+
+export async function readCloudMarket(session: CloudPaperSession) {
+  const response = await cloudRequest<unknown>("/api/cloud-paper/market", session);
+  const parsed = z.object({
+    symbol: z.literal("XAU/USD"),
+    timeframe: z.literal("M15"),
+    candles: z.array(z.tuple([z.number().int().positive(), z.number().positive(), z.number().positive(), z.number().positive(), z.number().positive()])),
+    lastBar: z.string().nullable(),
+    updatedAt: z.string().nullable(),
+  }).safeParse(response);
+  if (!parsed.success) throw new Error("Bougies XAU/USD invalides.");
+  return { candles: parsed.data.candles as CloudMarketBar[], lastBar: parsed.data.lastBar ?? null, updatedAt: parsed.data.updatedAt ?? null };
+}

@@ -1,0 +1,142 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  clearCloudPaperSession,
+  readCloudMarket,
+  readCloudPaperJournal,
+  readCloudPaperSession,
+  readCloudPaperState,
+  setCloudPaperRunning,
+  setupGoldM15CloudPaper,
+  signInCloudPaper,
+  type CloudMarketBar,
+  type CloudPaperSession,
+  type CloudPaperSnapshot,
+} from "@/lib/cloud-paper-api";
+import { goldCapitalSchema, isGoldM15State, type GoldM15State } from "@/lib/paper/gold-m15-model";
+
+// Source unique de l'application Monitoring PRO : le compte PAPER Cloud GOLD M15 (Supabase).
+// PAPER uniquement, LIVE OFF : aucune action ici ne peut atteindre un broker.
+
+export type CloudJournalEvent = Awaited<ReturnType<typeof readCloudPaperJournal>>[number];
+export interface CloudMarket { candles: CloudMarketBar[]; lastBar: string | null; updatedAt: string | null }
+
+interface CloudValue {
+  checkingSession: boolean;
+  session: CloudPaperSession | null;
+  snapshot: CloudPaperSnapshot | null;
+  gold: GoldM15State | null;
+  journal: CloudJournalEvent[];
+  market: CloudMarket | null;
+  marketError: string;
+  error: string;
+  notice: string;
+  busy: boolean;
+  refreshing: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refresh: () => Promise<void>;
+  createAccount: (capital: number) => Promise<void>;
+  setRunning: (running: boolean) => Promise<void>;
+  clearMessages: () => void;
+}
+
+const Context = createContext<CloudValue | null>(null);
+
+export function useCloud() {
+  const value = useContext(Context);
+  if (!value) throw new Error("useCloud doit être utilisé dans CloudProvider.");
+  return value;
+}
+
+const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
+
+export function CloudProvider({ children }: { children: ReactNode }) {
+  const [checkingSession, setChecking] = useState(true);
+  const [session, setSession] = useState<CloudPaperSession | null>(null);
+  const [snapshot, setSnapshot] = useState<CloudPaperSnapshot | null>(null);
+  const [journal, setJournal] = useState<CloudJournalEvent[]>([]);
+  const [market, setMarket] = useState<CloudMarket | null>(null);
+  const [marketError, setMarketError] = useState("");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const expire = useCallback((reason: unknown) => {
+    if (reason instanceof Error && reason.message.includes("Session Cloud expirée")) setSession(null);
+  }, []);
+
+  const loadState = useCallback(async (active: CloudPaperSession) => {
+    setRefreshing(true);
+    try {
+      const [nextSnapshot, nextJournal] = await Promise.all([readCloudPaperState(active), readCloudPaperJournal(active)]);
+      setSnapshot(nextSnapshot);
+      setJournal(nextJournal);
+      setError("");
+    } catch (reason) {
+      setError(message(reason, "Lecture du compte PAPER Cloud impossible."));
+      expire(reason);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [expire]);
+
+  const loadMarket = useCallback(async (active: CloudPaperSession) => {
+    try {
+      setMarket(await readCloudMarket(active));
+      setMarketError("");
+    } catch (reason) {
+      setMarketError(message(reason, "Bougies XAU/USD indisponibles."));
+      expire(reason);
+    }
+  }, [expire]);
+
+  useEffect(() => {
+    let alive = true;
+    readCloudPaperSession()
+      .then(stored => { if (alive && stored) setSession(stored); })
+      .catch(reason => { if (alive) setError(message(reason, "Vérification de la session impossible.")); })
+      .finally(() => { if (alive) setChecking(false); });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!session) { setSnapshot(null); setJournal([]); setMarket(null); return; }
+    void loadState(session);
+    void loadMarket(session);
+    // Le moteur tourne toutes les 15 min : 30 s pour l'état, 60 s pour les bougies suffisent largement.
+    const stateTimer = window.setInterval(() => { if (!document.hidden) void loadState(session); }, 30_000);
+    const marketTimer = window.setInterval(() => { if (!document.hidden) void loadMarket(session); }, 60_000);
+    const onVisible = () => { if (!document.hidden) { void loadState(session); void loadMarket(session); } };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(stateTimer); window.clearInterval(marketTimer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [session, loadState, loadMarket]);
+
+  const run = useCallback(async (task: () => Promise<void>, fallback: string) => {
+    setBusy(true); setError(""); setNotice("");
+    try { await task(); } catch (reason) { setError(message(reason, fallback)); expire(reason); } finally { setBusy(false); }
+  }, [expire]);
+
+  const value = useMemo<CloudValue>(() => ({
+    checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing,
+    gold: snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state : null,
+    login: (email, password) => run(async () => { setSession(await signInCloudPaper(email.trim(), password)); }, "Connexion impossible."),
+    logout: () => run(async () => { await clearCloudPaperSession(); setSession(null); }, "Déconnexion impossible."),
+    refresh: async () => { if (session) await Promise.all([loadState(session), loadMarket(session)]); },
+    createAccount: capital => run(async () => {
+      if (!session) return;
+      const result = await setupGoldM15CloudPaper(session, goldCapitalSchema.parse(capital), false);
+      setNotice(`Compte PAPER GOLD M15 créé (${result.initialCapital.toLocaleString("fr-FR")} €). Le moteur reste arrêté jusqu’au démarrage.`);
+      await loadState(session);
+    }, "Création du compte impossible."),
+    setRunning: running => run(async () => {
+      if (!session || snapshot?.revision == null) return;
+      await setCloudPaperRunning(session, running, snapshot.revision);
+      setNotice(running ? "Moteur PAPER démarré. LIVE reste désactivé, aucun ordre réel." : "Nouvelles entrées en pause. Les positions ouvertes restent gérées.");
+      await loadState(session);
+    }, "Commande refusée."),
+    clearMessages: () => { setError(""); setNotice(""); },
+  }), [checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, run, loadState, loadMarket]);
+
+  return <Context.Provider value={value}>{children}</Context.Provider>;
+}

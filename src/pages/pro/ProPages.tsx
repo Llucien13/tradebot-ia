@@ -1,0 +1,135 @@
+import { Link } from "react-router-dom";
+import { BookOpen, ChevronRight, LogOut, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import GoldChart from "@/components/pro/GoldChart";
+import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
+import { Empty, Panel, Row } from "@/components/pro/ui";
+import { useCloud } from "@/lib/pro/cloud-context";
+import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
+import { dateTime, money, pct } from "@/lib/pro/metrics";
+
+// Pages de l'application Monitoring PRO (PC + iPhone). Données : compte PAPER Cloud GOLD M15.
+
+export function ProHome() {
+  const { snapshot } = useCloud();
+  return <>
+    <StatCards />
+    {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
+    <div className="grid items-start gap-4 xl:grid-cols-[1fr_340px]">
+      <GoldChart height={340} />
+      <div className="space-y-4"><SystemStatus /><PerformancePanel /></div>
+    </div>
+    <div className="grid gap-4 lg:grid-cols-2"><PositionsList /><TradesList limit={6} /></div>
+  </>;
+}
+
+export function ProTrading() {
+  return <>
+    <GoldChart height={460} />
+    <div className="grid gap-4 lg:grid-cols-2"><PositionsList /><EngineControl /></div>
+  </>;
+}
+
+export function ProPositions() {
+  return <><PositionsList /><TradesList /></>;
+}
+
+type JournalPayload = { direction?: string; side?: number; entry?: number; exit?: number; lots?: number; reason?: string; pnlEUR?: number; decision?: string; reasons?: string[] };
+const eventLabels: Record<string, string> = { SIGNAL: "Signal", POSITION_OPENED: "Position ouverte", POSITION_CLOSED: "Position clôturée", ENTRY_CANCELLED: "Entrée annulée" };
+
+export function ProJournal() {
+  const { journal } = useCloud();
+  return <Panel title="Journal du moteur" icon={BookOpen}>
+    {!journal.length ? <Empty icon={BookOpen} title="Journal vide" text="Les signaux, ouvertures et clôtures de positions PAPER s’afficheront ici." /> :
+      <ol className="divide-y divide-white/5">{journal.map(item => {
+        const p = item.payload as JournalPayload;
+        return <li key={item.event_id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+          <div className="min-w-0">
+            <p className="font-medium text-white">{eventLabels[item.event_type] ?? item.event_type}{p.direction ? ` · ${p.direction}` : p.side ? ` · ${p.side === 1 ? "BUY" : "SELL"}` : ""}{p.decision ? ` · ${p.decision}` : ""}</p>
+            <p className="text-[11px] text-violet-200/60">{dateTime(item.occurred_at)}{p.entry != null ? ` · entrée ${p.entry}` : ""}{p.exit != null ? ` · sortie ${p.exit}` : ""}{p.lots != null ? ` · ${p.lots} lot` : ""}</p>
+            {p.reasons?.length ? <p className="mt-0.5 text-[11px] text-violet-200/50">{p.reasons.join(" ")}</p> : null}
+          </div>
+          {p.pnlEUR != null && <span className={`shrink-0 font-semibold tabular-nums ${p.pnlEUR >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(p.pnlEUR, true)}</span>}
+        </li>;
+      })}</ol>}
+  </Panel>;
+}
+
+export function ProStats() {
+  const m = useGoldMetrics();
+  return <>
+    <div className="grid gap-4 lg:grid-cols-3">
+      <PerformancePanel />
+      <StrategyStats />
+      <Panel title="Répartition des trades" icon={Target}>
+        <div className="flex items-center gap-5">
+          <div className="relative flex h-28 w-28 items-center justify-center rounded-full" style={{ background: m && m.closedTrades ? `conic-gradient(#22c55e 0 ${m.wins / m.closedTrades * 360}deg, #f43f5e 0 ${(m.wins + m.losses) / m.closedTrades * 360}deg, #6b6290 0)` : "#2a2347" }}>
+            <div className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-[#15102a]"><span className="text-xl font-semibold">{m?.closedTrades ?? 0}</span><span className="text-[10px] text-violet-200/60">trades</span></div>
+          </div>
+          <div className="flex-1 text-sm">
+            <Row label="● Gagnants" value={m ? `${m.wins} (${pct(m.closedTrades ? m.wins / m.closedTrades * 100 : 0, 0)})` : "0"} tone="up" />
+            <Row label="● Perdants" value={m ? `${m.losses} (${pct(m.closedTrades ? m.losses / m.closedTrades * 100 : 0, 0)})` : "0"} tone="down" />
+            <Row label="● Neutres" value={m ? String(m.neutral) : "0"} />
+          </div>
+        </div>
+      </Panel>
+    </div>
+    <MonthCalendar />
+    <TradesList limit={20} />
+  </>;
+}
+
+export function ProStrategy() {
+  const { gold } = useCloud();
+  const r = (gold?.rules ?? GOLD_M15_RULES).reference;
+  const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
+  return <div className="grid gap-4 lg:grid-cols-2">
+    <Panel title="GOLD M15 · référence figée" icon={Target}>
+      <Row label="Signal" value={`Cassure ${r.breakoutBars} bougies M15`} />
+      <Row label="Filtres" value={`EMA ${r.emaFast}/${r.emaSlow} · momentum M30/H4/D1`} />
+      <Row label="Stop-loss" value={`${r.atrStopMultiplier} × ATR${r.atrPeriod}`} />
+      <Row label="Take-profit" value={`${r.takeProfitR} R`} />
+      <Row label="Expiration" value={`${r.expiryBars} bougies M15`} />
+      <Row label="Risque par trade" value={pct(r.riskPercent)} />
+      <Row label="Coûts simulés" value={`spread ${r.spreadUSD} · slippage ${r.slippageUSDPerSide} · ${r.commissionUSDPerLotPerSide} $/lot/sens`} />
+      <p className="mt-3 text-[11px] text-violet-200/50">Signaux identiques à src/ftmo/frozen.py (test de parité). Modification impossible depuis l’application.</p>
+    </Panel>
+    <Panel title="Règles du compte PAPER" icon={ShieldCheck}>
+      <Row label="Positions simultanées" value={`${o.maxPositions} maximum`} />
+      <Row label="Risque ouvert total" value={`≤ ${pct(o.maxOpenRiskPercent)}`} />
+      <Row label="Perte du jour" value={`${money(o.dailyLossBlockEUR)} → nouvelles entrées bloquées`} />
+      <Row label="Sessions" value="Londres / New York (07:00–22:00 UTC)" />
+      <Row label="Vendredi" value={`aucune entrée après ${o.fridayLastEntryHourUTC}:00 UTC, clôture 20:45 UTC`} />
+      <Row label="Filtre actualités" value="Non actif (prévu)" />
+      <Row label="LIVE" value="OFF · aucun ordre réel" />
+    </Panel>
+  </div>;
+}
+
+export function ProSettings() {
+  const { gold, snapshot, logout } = useCloud();
+  return <div className="grid gap-4 lg:grid-cols-2">
+    <EngineControl />
+    <Panel title="Compte" icon={Settings}>
+      <Row label="Capital initial" value={money(gold?.account.initialCapital ?? null)} />
+      <Row label="Créé le" value={dateTime(gold?.account.createdAt)} />
+      <Row label="Révision" value={snapshot?.revision ?? "N/A"} />
+      <Row label="Mode" value="PAPER · LIVE OFF" />
+      <button onClick={() => void logout()} className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><LogOut size={16} />Se déconnecter</button>
+    </Panel>
+    <Panel title="Installer l’application" icon={ScrollText} className="lg:col-span-2">
+      <p className="text-sm text-violet-100/70"><b className="text-white">iPhone :</b> ouvrez ce site dans Safari, bouton Partager, puis « Sur l’écran d’accueil ». <b className="text-white">PC :</b> la même adresse dans le navigateur, ou l’application Windows.</p>
+    </Panel>
+  </div>;
+}
+
+export function ProMore() {
+  const items = [
+    { to: "/journal", label: "Journal", icon: BookOpen },
+    { to: "/strategie", label: "Stratégie", icon: Target },
+    { to: "/parametres", label: "Paramètres", icon: Settings },
+  ];
+  return <><Panel title="Plus">
+    {items.map(i => <Link key={i.to} to={i.to} className="flex min-h-12 items-center justify-between border-b border-white/5 text-sm last:border-0">
+      <span className="flex items-center gap-3"><i.icon size={18} className="text-violet-300" />{i.label}</span><ChevronRight size={16} className="text-violet-300/60" /></Link>)}
+  </Panel><SystemStatus /></>;
+}

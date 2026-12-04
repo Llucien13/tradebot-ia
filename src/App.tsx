@@ -8,6 +8,8 @@ import Index from "./pages/Index";
 import FTMO20K from "./pages/FTMO20K";
 import NotFound from "./pages/NotFound";
 import MonitorLayout from "./components/monitor/MonitorLayout";
+import ProLayout from "./components/pro/ProLayout";
+import { ProHome, ProJournal, ProMore, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading } from "./pages/pro/ProPages";
 
 const WorkspaceV85 = lazy(() => import("./pages/WorkspaceV85"));
 const MonitorPositions = lazy(() => import("./pages/MonitorPositions"));
@@ -30,16 +32,29 @@ const App = () => (
       <BrowserRouter>
         <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Chargement de la rubrique…</p>}>
           <Routes>
+            {/* Application Monitoring PRO (PC + iPhone) : compte PAPER Cloud GOLD M15. */}
+            <Route element={<ProLayout />}>
+              <Route path="/" element={<ProHome />} />
+              <Route path="/trading" element={<ProTrading />} />
+              <Route path="/positions" element={<ProPositions />} />
+              <Route path="/journal" element={<ProJournal />} />
+              <Route path="/statistiques" element={<ProStats />} />
+              <Route path="/strategie" element={<ProStrategy />} />
+              <Route path="/parametres" element={<ProSettings />} />
+              <Route path="/plus" element={<ProMore />} />
+            </Route>
+            {/* Ancien suivi du PC (MT5) : retiré du menu, conservé sous /pc. */}
             <Route element={<MonitorLayout />}>
-              <Route path="/" element={<Index />} />
-              <Route path="/positions" element={<MonitorPositions />} />
+              <Route path="/pc" element={<Index />} />
+              <Route path="/pc/positions" element={<MonitorPositions />} />
               <Route path="/journal-paper" element={<MonitorJournalPage />} />
               <Route path="/calendrier-paper" element={<MonitorCalendarPage />} />
-              <Route path="/statistiques" element={<MonitorStatistics />} />
+              <Route path="/pc/statistiques" element={<MonitorStatistics />} />
               <Route path="/etat" element={<MonitorHealth />} />
             </Route>
             <Route path="/cloud-paper" element={<CloudPaperPage />} />
-            <Route path="/cloud-monitor" element={<CloudMonitorPage />} />
+            <Route path="/cloud-monitor" element={<Navigate to="/" replace />} />
+            <Route path="/cloud-monitor-pc" element={<CloudMonitorPage />} />
             <Route element={<FTMO20K />}>
               <Route path="/v85" element={<WorkspaceV85 />} />
               <Route path="/mt5" element={<ConnectionMT5 />} />

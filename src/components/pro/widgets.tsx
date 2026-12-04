@@ -1,0 +1,180 @@
+import { useState } from "react";
+import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, Layers, Pause, Play, PieChart, Target, TrendingUp, Wallet, XCircle } from "lucide-react";
+import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
+import { GOLD_M15_CAPITAL_OPTIONS, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { useCloud } from "@/lib/pro/cloud-context";
+import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
+import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
+
+export function useGoldMetrics(): GoldMetrics | null {
+  const { gold } = useCloud();
+  return gold ? goldMetrics(gold) : null;
+}
+
+/** Cartes du haut : capital, P&L, positions, trades, réussite, drawdown. */
+export function StatCards() {
+  const m = useGoldMetrics();
+  return <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+    <Stat icon={Wallet} label="Capital PAPER" value={money(m?.equity)} sub={m ? `Solde réalisé ${money(m.balance)}` : "Compte non créé"} />
+    <Stat icon={TrendingUp} label="P&L total" value={money(m?.pnlTotal, true)} sub={m ? pct(m.pnlTotalPct, 2, true) : undefined} tone={toneOf(m?.pnlTotal)} />
+    <Stat icon={Layers} label="Positions ouvertes" value={m ? String(m.openPositions) : "N/A"} sub="2 au maximum" />
+    <Stat icon={CheckCircle2} label="Trades clôturés" value={m ? String(m.closedTrades) : "N/A"} />
+    <Stat icon={Target} label="Taux de réussite" value={m?.winRate == null ? "—" : pct(m.winRate, 1)} />
+    <Stat icon={BarChart3} label="Drawdown max" value={m ? pct(m.maxDrawdownPct) : "N/A"} sub="sur l’historique conservé" tone={m && m.maxDrawdownPct > 0 ? "down" : undefined} />
+  </div>;
+}
+
+type Level = "ok" | "warn" | "bad" | "off";
+function StatusLine({ label, value, level }: { label: string; value: string; level: Level }) {
+  const Icon = level === "ok" ? CheckCircle2 : level === "bad" ? XCircle : CircleAlert;
+  const color = level === "ok" ? "text-emerald-400" : level === "bad" ? "text-rose-400" : level === "warn" ? "text-amber-300" : "text-violet-300/60";
+  return <div className="flex items-center justify-between gap-3 border-b border-white/5 py-2 text-sm last:border-0">
+    <span className="flex items-center gap-2 text-violet-50"><Icon size={15} className={color} />{label}</span>
+    <span className="text-right text-xs text-violet-100/70">{value}</span>
+  </div>;
+}
+
+const minutesAgo = (iso: string | null | undefined, now: number) => iso ? Math.round((now - Date.parse(iso)) / 60000) : null;
+
+export function SystemStatus() {
+  const { gold, market } = useCloud();
+  const now = Date.now();
+  const open = goldMarketOpen(now);
+  const passAge = minutesAgo(market?.updatedAt, now);
+  const barAge = market?.lastBar ? Math.round((now - Date.parse(market.lastBar)) / 60000) - 15 : null;
+  const periodEnd = FTMO_SERVER_PERIODS[FTMO_SERVER_PERIODS.length - 1].untilUTC;
+  const daysLeft = Math.floor((periodEnd - now) / 86_400_000);
+  return <Panel title="État du système" icon={Activity}>
+    <StatusLine label="Moteur PAPER" level={!gold ? "off" : gold.running ? "ok" : "warn"} value={!gold ? "Compte non créé" : gold.running ? "En marche" : "Arrêté (démarrage manuel)"} />
+    <StatusLine label="Planificateur (15 min)" level={passAge == null ? "off" : passAge <= 35 ? "ok" : "bad"} value={passAge == null ? "Aucun passage enregistré" : `Dernier passage il y a ${passAge} min`} />
+    <StatusLine label="Flux Twelve Data" level={barAge == null ? "off" : !open ? "ok" : barAge <= 30 ? "ok" : "warn"} value={barAge == null ? "N/A" : !open ? "Marché fermé" : `Dernière bougie il y a ${Math.max(0, barAge)} min`} />
+    <StatusLine label="Filtre actualités" level="warn" value="Non actif (prévu)" />
+    <StatusLine label="Heure serveur FTMO" level={daysLeft < 0 ? "bad" : daysLeft < 21 ? "warn" : "ok"} value={daysLeft < 0 ? "Période dépassée : moteur arrêté" : `Confirmée encore ${daysLeft} j`} />
+    <StatusLine label="LIVE" level="ok" value="Désactivé · aucun ordre réel" />
+  </Panel>;
+}
+
+export function PerformancePanel() {
+  const m = useGoldMetrics();
+  return <Panel title="Performance PAPER" icon={BarChart3}>
+    <Row label="Aujourd’hui" value={money(m?.pnlToday ?? null, true)} tone={toneOf(m?.pnlToday)} />
+    <Row label="Cette semaine" value={money(m?.pnlWeek ?? null, true)} tone={toneOf(m?.pnlWeek)} />
+    <Row label="Ce mois" value={money(m?.pnlMonth ?? null, true)} tone={toneOf(m?.pnlMonth)} />
+    <div className="mt-2 flex items-center justify-between rounded-xl bg-emerald-500/10 px-3 py-2 text-sm">
+      <span className="font-semibold text-white">Total</span>
+      <span className={`font-semibold tabular-nums ${m && m.pnlTotal < 0 ? "text-rose-400" : "text-emerald-400"}`}>{money(m?.pnlTotal ?? null, true)} <span className="text-xs">({pct(m?.pnlTotalPct ?? null, 2, true)})</span></span>
+    </div>
+  </Panel>;
+}
+
+export function StrategyStats() {
+  const m = useGoldMetrics();
+  return <Panel title="Stats de la stratégie" icon={PieChart}>
+    <Row label="Profit factor" value={m?.profitFactor == null ? "—" : m.profitFactor.toFixed(2)} />
+    <Row label="Gain moyen" value={m?.avgWin == null ? "—" : money(m.avgWin, true)} tone="up" />
+    <Row label="Perte moyenne" value={m?.avgLoss == null ? "—" : money(m.avgLoss)} tone="down" />
+    <Row label="Ratio gain/perte" value={m?.payoff == null ? "—" : m.payoff.toFixed(2)} />
+    <Row label="Gagnants / perdants / neutres" value={m ? `${m.wins} / ${m.losses} / ${m.neutral}` : "—"} />
+  </Panel>;
+}
+
+function floating(state: GoldM15State, p: GoldM15State["positions"][number]) {
+  if (!state.lastPrice || !state.fx) return null;
+  return (state.lastPrice.price - p.entry) * p.side * state.rules.reference.contractSize * p.lots / state.fx.rate;
+}
+
+export function PositionsList() {
+  const { gold } = useCloud();
+  const positions = gold?.positions ?? [];
+  return <Panel title={`Positions ouvertes (${positions.length})`} icon={Layers}>
+    {!positions.length ? <Empty icon={Layers} title="Aucune position ouverte" text="Le bot est en surveillance et attend une opportunité conforme à la stratégie." /> :
+      <div className="space-y-2">{positions.map(p => {
+        const live = gold ? floating(gold, p) : null;
+        return <div key={p.id} className="rounded-xl border border-white/5 bg-black/20 p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-white">XAU/USD <Pill tone={p.side === 1 ? "green" : "red"}>{p.side === 1 ? "BUY" : "SELL"}</Pill></span>
+            <span className={`font-semibold tabular-nums ${live == null ? "text-violet-100/60" : live >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{live == null ? "N/A" : money(live, true)}</span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-violet-100/70 sm:grid-cols-6">
+            <span>Entrée<br /><b className="text-white tabular-nums">{price(p.entry)}</b></span>
+            <span>SL<br /><b className="text-rose-300 tabular-nums">{price(p.sl)}</b></span>
+            <span>TP<br /><b className="text-emerald-300 tabular-nums">{price(p.tp)}</b></span>
+            <span>Volume<br /><b className="text-white">{p.lots} lot</b></span>
+            <span>Risque<br /><b className="text-white">{money(p.riskEUR)}</b></span>
+            <span>Durée<br /><b className="text-white">{p.barsHeld}/32 M15</b></span>
+          </div>
+          <p className="mt-2 text-[11px] text-violet-200/50">Ouverte le {dateTime(p.entryTime)} · P&L latent estimé hors frais</p>
+        </div>;
+      })}</div>}
+  </Panel>;
+}
+
+export function TradesList({ limit }: { limit?: number }) {
+  const { gold } = useCloud();
+  const trades = [...(gold?.trades ?? [])].reverse().slice(0, limit ?? undefined);
+  return <Panel title={`Historique des trades (${gold?.trades.length ?? 0})`} icon={History}>
+    {!trades.length ? <Empty icon={History} title="Aucun trade pour le moment" text="Les trades clôturés apparaîtront ici." /> :
+      <div className="divide-y divide-white/5">{trades.map(t => <div key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+        <div className="min-w-0">
+          <p className="font-medium text-white">{t.side === 1 ? "BUY" : "SELL"} · {price(t.entry)} → {price(t.exit)}</p>
+          <p className="truncate text-[11px] text-violet-200/60">{dateTime(t.exitTime)} · {exitLabels[t.reason]} · {t.lots} lot · {t.r >= 0 ? "+" : ""}{t.r.toFixed(2)} R</p>
+        </div>
+        <span className={`shrink-0 font-semibold tabular-nums ${t.pnlEUR >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(t.pnlEUR, true)}</span>
+      </div>)}</div>}
+  </Panel>;
+}
+
+export function MonthCalendar() {
+  const m = useGoldMetrics();
+  const now = new Date();
+  const [offset, setOffset] = useState(0);
+  const ref = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+  const year = ref.getUTCFullYear(), month = ref.getUTCMonth();
+  const days = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  const lead = (new Date(Date.UTC(year, month, 1)).getUTCDay() + 6) % 7;
+  const label = ref.toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" });
+  const today = parisDay(Date.now()).key;
+  return <Panel title="Calendrier" icon={CalendarDays} action={<div className="flex items-center gap-2 text-xs">
+    <button onClick={() => setOffset(o => o - 1)} className="min-h-9 rounded-lg px-2 text-violet-200 hover:bg-white/5" aria-label="Mois précédent">‹</button>
+    <span className="capitalize text-violet-100">{label}</span>
+    <button onClick={() => setOffset(o => Math.min(0, o + 1))} className="min-h-9 rounded-lg px-2 text-violet-200 hover:bg-white/5" aria-label="Mois suivant">›</button>
+  </div>}>
+    <div className="grid grid-cols-7 gap-1 text-center text-[10px] text-violet-200/50">{["L", "M", "M", "J", "V", "S", "D"].map((d, i) => <span key={i}>{d}</span>)}</div>
+    <div className="mt-1 grid grid-cols-7 gap-1">
+      {Array.from({ length: lead }, (_, i) => <span key={`x${i}`} />)}
+      {Array.from({ length: days }, (_, i) => {
+        const key = `${year}-${String(month + 1).padStart(2, "0")}-${String(i + 1).padStart(2, "0")}`;
+        const pnl = m?.byDay.get(key);
+        const cls = pnl == null ? "bg-white/[0.03] text-violet-100/40" : pnl > 0 ? "bg-emerald-500/20 text-emerald-200" : pnl < 0 ? "bg-rose-500/20 text-rose-200" : "bg-white/10 text-violet-100";
+        return <div key={key} title={pnl == null ? "Aucun trade" : money(pnl, true)} className={`flex aspect-square flex-col items-center justify-center rounded-lg text-[11px] ${cls} ${key === today ? "ring-1 ring-violet-400" : ""}`}>
+          <span>{i + 1}</span>{pnl != null && <span className="hidden text-[9px] tabular-nums sm:block">{Math.round(pnl)}€</span>}
+        </div>;
+      })}
+    </div>
+  </Panel>;
+}
+
+/** Création du compte, démarrage et pause du moteur (PAPER uniquement). */
+export function EngineControl() {
+  const { snapshot, gold, busy, createAccount, setRunning } = useCloud();
+  const [capital, setCapital] = useState<number>(GOLD_M15_CAPITAL_OPTIONS[0]);
+  if (!snapshot) return <Panel title="Moteur PAPER" icon={Play}><p className="text-sm text-violet-100/70">Chargement du compte…</p></Panel>;
+  if (!snapshot.configured) return <Panel title="Créer le compte PAPER" icon={Wallet}>
+    <p className="text-sm text-violet-100/70">Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque 0,5 %, expiration 32 bougies, 2 positions maximum. Le moteur reste arrêté après la création.</p>
+    <div className="mt-4 flex flex-wrap items-center gap-3">
+      <select value={capital} onChange={e => setCapital(Number(e.target.value))} className="min-h-11 rounded-xl border border-violet-500/30 bg-black/30 px-3 text-white">
+        {GOLD_M15_CAPITAL_OPTIONS.map(v => <option key={v} value={v}>{money(v)}</option>)}
+      </select>
+      <button disabled={busy} onClick={() => void createAccount(capital)} className="min-h-11 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">Créer le compte (moteur arrêté)</button>
+    </div>
+  </Panel>;
+  if (!gold) return <Panel title="Ancien compte Cloud" icon={CircleAlert}><p className="text-sm text-amber-100">Ce compte utilise l’ancien moteur. Ouvrez la page de migration : <a className="underline" href="/cloud-paper">/cloud-paper</a>.</p></Panel>;
+  return <Panel title="Moteur PAPER" icon={gold.running ? Play : Pause}>
+    <p className="text-sm text-violet-100/70">{gold.running ? `En marche depuis le ${dateTime(gold.startedAt)}. Une pause bloque les nouvelles entrées ; les positions ouvertes restent gérées jusqu’à leur sortie.` : "Arrêté. Au démarrage, le moteur commence après la dernière bougie clôturée : aucun trade rétroactif."}</p>
+    <button disabled={busy} onClick={() => void setRunning(!gold.running)}
+      className={`mt-4 flex min-h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold disabled:opacity-50 ${gold.running ? "border border-violet-400/40 bg-transparent text-violet-100 hover:bg-white/5" : "bg-violet-600 text-white hover:bg-violet-500"}`}>
+      {gold.running ? <><Pause size={16} />Mettre en pause les nouvelles entrées</> : <><Play size={16} />Démarrer le moteur PAPER</>}
+    </button>
+    <p className="mt-2 text-[11px] text-violet-200/50">PAPER uniquement · LIVE OFF · aucun ordre réel n’est jamais envoyé.</p>
+  </Panel>;
+}

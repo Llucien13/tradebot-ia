@@ -1,18 +1,30 @@
 {
-  "name": "TradeBot IA PAPER Cloud",
-  "short_name": "TradeBot PAPER",
-  "description": "Supervision responsive du compte PAPER Cloud.",
-  "start_url": "/cloud-monitor",
+  "name": "TradeBot IA · Monitoring PRO",
+  "short_name": "TradeBot IA",
+  "description": "Suivi du compte PAPER Cloud GOLD M15. LIVE OFF, aucun ordre réel.",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#020617",
-  "theme_color": "#020617",
+  "background_color": "#0b0718",
+  "theme_color": "#0b0718",
   "icons": [
+    {
+      "src": "/tradebot-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/tradebot-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
     {
       "src": "/tradebot-cloud.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

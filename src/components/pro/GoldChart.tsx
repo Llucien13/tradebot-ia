@@ -1,0 +1,97 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CandlestickSeries, ColorType, createChart, LineSeries, LineStyle, type IChartApi, type ISeriesApi, type IPriceLine, type UTCTimestamp } from "lightweight-charts";
+import { CandlestickChart } from "lucide-react";
+import { aggregateBars, CHART_TIMEFRAMES, ema, toParisChartTime, type ChartTimeframe } from "@/lib/pro/candles";
+import { dateTime, price } from "@/lib/pro/metrics";
+import { useCloud } from "@/lib/pro/cloud-context";
+import { Panel } from "./ui";
+
+// Graphique XAU/USD : bougies enregistrées par le moteur (aucun crédit Twelve Data en plus), EMA 20/50,
+// lignes entrée / SL / TP des positions PAPER ouvertes. Heure de Paris.
+
+export default function GoldChart({ height = 360, compact = false }: { height?: number; compact?: boolean }) {
+  const { market, marketError, gold } = useCloud();
+  const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
+  const box = useRef<HTMLDivElement>(null);
+  const chart = useRef<IChartApi | null>(null);
+  const series = useRef<{ candles: ISeriesApi<"Candlestick">; ema20: ISeriesApi<"Line">; ema50: ISeriesApi<"Line"> } | null>(null);
+  const lines = useRef<IPriceLine[]>([]);
+
+  const bars = useMemo(() => market ? aggregateBars(market.candles, timeframe) : [], [market, timeframe]);
+  const last = bars[bars.length - 1];
+  const prev = bars[bars.length - 2];
+  const ema20 = useMemo(() => ema(bars, 20), [bars]);
+  const ema50 = useMemo(() => ema(bars, 50), [bars]);
+
+  useEffect(() => {
+    if (!box.current) return;
+    const instance = createChart(box.current, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#b8aedc", fontSize: 11, attributionLogo: false },
+      grid: { vertLines: { color: "rgba(139,92,246,0.07)" }, horzLines: { color: "rgba(139,92,246,0.07)" } },
+      rightPriceScale: { borderColor: "rgba(139,92,246,0.2)" },
+      timeScale: { borderColor: "rgba(139,92,246,0.2)", timeVisible: true, secondsVisible: false },
+      crosshair: { vertLine: { color: "rgba(167,139,250,0.4)" }, horzLine: { color: "rgba(167,139,250,0.4)" } },
+    });
+    series.current = {
+      candles: instance.addSeries(CandlestickSeries, { upColor: "#22c55e", downColor: "#f43f5e", borderVisible: false, wickUpColor: "#22c55e", wickDownColor: "#f43f5e" }),
+      ema20: instance.addSeries(LineSeries, { color: "#60a5fa", lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
+      ema50: instance.addSeries(LineSeries, { color: "#c084fc", lineWidth: 2, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }),
+    };
+    chart.current = instance;
+    return () => { instance.remove(); chart.current = null; series.current = null; lines.current = []; };
+  }, []);
+
+  useEffect(() => {
+    const s = series.current;
+    if (!s) return;
+    const at = (t: number) => toParisChartTime(t) as UTCTimestamp;
+    s.candles.setData(bars.map(b => ({ time: at(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
+    s.ema20.setData(ema20.map(p => ({ time: at(p.time), value: p.value })));
+    s.ema50.setData(ema50.map(p => ({ time: at(p.time), value: p.value })));
+    for (const line of lines.current) s.candles.removePriceLine(line);
+    lines.current = (gold?.positions ?? []).flatMap(p => [
+      s.candles.createPriceLine({ price: p.entry, color: "#e9e5ff", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: `Entrée ${p.side === 1 ? "BUY" : "SELL"}` }),
+      s.candles.createPriceLine({ price: p.sl, color: "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL" }),
+      s.candles.createPriceLine({ price: p.tp, color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP" }),
+    ]);
+  }, [bars, ema20, ema50, gold?.positions]);
+
+  // Vue par défaut : les dernières bougies seulement (zoom et défilement libres ensuite).
+  useEffect(() => {
+    const scale = chart.current?.timeScale();
+    if (!scale || !bars.length) return;
+    const visible = { M15: 120, M30: 100, H4: 90, D1: 60 }[timeframe];
+    scale.setVisibleLogicalRange({ from: Math.max(0, bars.length - visible), to: bars.length + 3 });
+  }, [timeframe, bars.length]);
+
+  const change = last && prev ? last.close - prev.close : null;
+  return <Panel className="overflow-hidden">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        <span className="rounded-xl bg-amber-400/15 p-2 text-amber-300"><CandlestickChart size={18} /></span>
+        <div>
+          <p className="text-sm font-semibold text-white">XAU/USD <span className="font-normal text-violet-200/60">· Or · {timeframe}</span></p>
+          <p className="text-lg font-semibold tabular-nums text-white">{price(last?.close)}
+            {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{price(change)} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
+          </p>
+        </div>
+      </div>
+      <div role="tablist" aria-label="Unité de temps" className="flex rounded-xl border border-violet-500/20 bg-black/20 p-1">
+        {CHART_TIMEFRAMES.map(tf => <button key={tf} role="tab" aria-selected={tf === timeframe} onClick={() => setTimeframe(tf)}
+          className={`min-h-9 rounded-lg px-3 text-xs font-semibold ${tf === timeframe ? "bg-violet-600 text-white" : "text-violet-200/70 hover:text-white"}`}>{tf}</button>)}
+      </div>
+    </div>
+    {!compact && <div className="mb-2 flex gap-4 text-[11px]">
+      <span className="text-blue-400">● EMA 20 <span className="tabular-nums">{price(ema20[ema20.length - 1]?.value)}</span></span>
+      <span className="text-fuchsia-400">● EMA 50 <span className="tabular-nums">{price(ema50[ema50.length - 1]?.value)}</span></span>
+    </div>}
+    <div className="relative" style={{ height }}>
+      <div ref={box} className="absolute inset-0" />
+      {!bars.length && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-violet-100/60">
+        {marketError || "Aucune bougie enregistrée pour l’instant. Le graphique se remplit au prochain cycle du moteur (toutes les 15 min), dès que le compte PAPER existe."}
+      </div>}
+    </div>
+    <p className="mt-2 text-[11px] text-violet-200/50">Source : Twelve Data, bougies enregistrées par le moteur · dernière bougie M15 {dateTime(market?.lastBar)} · heure de Paris · mise à jour toutes les 15 min</p>
+  </Panel>;
+}

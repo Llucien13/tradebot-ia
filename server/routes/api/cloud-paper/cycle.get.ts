@@ -11,8 +11,10 @@ import {
 } from "../../../utils/cloud-paper";
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
+import { saveGoldMarket } from "../../../utils/cloud-paper-market";
 
-// Called every 15 minutes by GitHub Actions (and once a day by the Vercel cron).
+// Called every 15 minutes by the Supabase scheduler (pg_cron) and GitHub Actions (backup),
+// and once a day by the Vercel cron.
 // The response only carries counters: it is visible in public workflow logs.
 export default defineHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
@@ -20,14 +22,22 @@ export default defineHandler(async event => {
   const accounts = await listCloudPaperAccounts(settings);
   const legacy = accounts.filter((account): account is LegacyCloudPaperRow =>
     account.kind === "LEGACY" && (account.running || account.state.position !== null || account.state.pending !== null));
+  const goldConfigured = accounts.some(account => account.kind === "GOLD_M15");
   const gold = accounts.filter((account): account is GoldCloudPaperRow =>
     account.kind === "GOLD_M15" && (account.running || account.state.positions.length > 0));
-  if (!legacy.length && !gold.length) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
+  if (!legacy.length && !goldConfigured) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
 
-  let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0;
+  let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0, marketBars = 0;
 
-  if (gold.length) {
+  if (goldConfigured) {
+    // Même téléchargement que le moteur (2 crédits Twelve Data) : il alimente aussi le graphique,
+    // y compris quand le compte est en pause. Un échec d'enregistrement du graphique n'arrête pas le cycle.
     const feed = await getGoldM15Feed(getTwelveDataApiKey());
+    try {
+      marketBars = await saveGoldMarket(settings, feed);
+    } catch (error) {
+      console.error("Bougies du graphique non enregistrées :", error instanceof Error ? error.message : "erreur inconnue");
+    }
     for (const account of gold) {
       try {
         const next = advanceGoldM15(account.state, feed);
@@ -63,6 +73,7 @@ export default defineHandler(async event => {
     conflicts,
     errors,
     barsProcessed,
+    marketBars,
     ...(waitingForFreshMarketData ? { waitingForFreshMarketData } : {}),
   };
 });
