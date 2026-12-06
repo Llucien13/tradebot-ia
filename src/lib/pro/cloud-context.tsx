@@ -16,7 +16,7 @@ import {
   type CloudPaperSnapshot,
 } from "@/lib/cloud-paper-api";
 import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, goldCapitalSchema, goldSlotSchema, isGoldM15State, type GoldM15State } from "@/lib/paper/gold-m15-model";
-import { COMBO_SLOTS, isComboSlot, mergeJournals, mergeSnapshots, type ViewSlot } from "@/lib/pro/combo";
+import { COMBO_LABEL, COMBO_SLOTS, isComboSlot, mergeJournals, mergeSnapshots, type ViewSlot } from "@/lib/pro/combo";
 
 // Source unique de l'application Monitoring PRO : le compte PAPER Cloud GOLD M15 (Supabase).
 // PAPER uniquement, LIVE OFF : aucune action ici ne peut atteindre un broker.
@@ -94,12 +94,12 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     try {
       let nextSnapshot: CloudPaperSnapshot, nextJournal: CloudJournalEvent[], nextAccounts: Awaited<ReturnType<typeof readCloudAccounts>> | null;
       if (isComboSlot(slot)) {
-        // Compte combiné : les deux comptes réels sont lus puis additionnés.
-        const [g, e] = COMBO_SLOTS[slot];
-        const [sg, se, jg, je, acc] = await Promise.all([
-          readCloudPaperState(active, g), readCloudPaperState(active, e), readCloudPaperJournal(active, g), readCloudPaperJournal(active, e), readCloudAccounts(active).catch(() => null),
+        // Compte combiné : les comptes réels sont lus puis additionnés.
+        const subs = COMBO_SLOTS[slot];
+        const [snaps, journals, acc] = await Promise.all([
+          Promise.all(subs.map(s => readCloudPaperState(active, s))), Promise.all(subs.map(s => readCloudPaperJournal(active, s))), readCloudAccounts(active).catch(() => null),
         ]);
-        nextSnapshot = mergeSnapshots(sg, se); nextJournal = mergeJournals(jg, je); nextAccounts = acc;
+        nextSnapshot = mergeSnapshots(snaps, COMBO_LABEL[slot]); nextJournal = mergeJournals(...journals); nextAccounts = acc;
       } else {
         [nextSnapshot, nextJournal, nextAccounts] = await Promise.all([
           readCloudPaperState(active, slot), readCloudPaperJournal(active, slot), readCloudAccounts(active).catch(() => null),
@@ -178,15 +178,34 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     refresh: async () => { if (session) await Promise.all([loadState(session), loadMarket(session)]); },
     createAccount: capital => run(async () => {
       if (!session) return;
-      if (isComboSlot(slot)) { setNotice("Compte combiné : créez le compte or et le compte EUR/USD de même taille, il s’affiche automatiquement."); return; }
+      if (isComboSlot(slot)) {
+        // Compte combiné : crée d'un coup les sous-comptes manquants (moteurs arrêtés).
+        const missing = COMBO_SLOTS[slot].filter(s => !accounts.find(a => a.slot === s)?.configured);
+        for (const s of missing) await setupGoldM15CloudPaper(session, GOLD_SLOT_CAPITAL[s], false, s);
+        setNotice(missing.length ? `${COMBO_LABEL[slot]} : ${missing.length} sous-compte(s) créé(s). Le moteur reste arrêté jusqu’au démarrage.` : "Tous les sous-comptes existent déjà.");
+        await loadState(session);
+        return;
+      }
       const amount = slot === "main" ? goldCapitalSchema.parse(capital) : GOLD_SLOT_CAPITAL[slot];
       const result = await setupGoldM15CloudPaper(session, amount, false, slot);
       setNotice(`Compte PAPER ${GOLD_SLOT_LABEL[slot]} créé (${result.initialCapital.toLocaleString("fr-FR")} €). Le moteur reste arrêté jusqu’au démarrage.`);
       await loadState(session);
     }, "Création du compte impossible."),
     setRunning: running => run(async () => {
-      if (!session || snapshot?.revision == null) return;
-      if (isComboSlot(slot)) { setNotice("Compte combiné : démarrez ou mettez en pause chaque compte séparément."); return; }
+      if (!session) return;
+      if (isComboSlot(slot)) {
+        // Compte combiné : démarre ou met en pause tous les sous-comptes (révision relue pour chacun).
+        let changed = 0;
+        for (const s of COMBO_SLOTS[slot]) {
+          const snap = await readCloudPaperState(session, s);
+          if (!snap.configured || snap.running === running || snap.revision == null) continue;
+          await setCloudPaperRunning(session, running, snap.revision, s); changed++;
+        }
+        setNotice(running ? `${COMBO_LABEL[slot]} : ${changed} sous-compte(s) démarré(s). LIVE reste désactivé.` : `${COMBO_LABEL[slot]} : ${changed} sous-compte(s) en pause. Les positions ouvertes restent gérées.`);
+        await loadState(session);
+        return;
+      }
+      if (snapshot?.revision == null) return;
       await setCloudPaperRunning(session, running, snapshot.revision, slot);
       setNotice(running ? "Moteur PAPER démarré. LIVE reste désactivé, aucun ordre réel." : "Nouvelles entrées en pause. Les positions ouvertes restent gérées.");
       await loadState(session);

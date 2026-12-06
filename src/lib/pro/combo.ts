@@ -1,72 +1,80 @@
 import type { CloudAccountSummary, CloudPaperSnapshot } from "@/lib/cloud-paper-api";
 
 type JournalEvent = { occurred_at: string };
-import { isGoldM15State, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
+import { isGoldM15State, MIX_SLOTS, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
 
 /**
- * Comptes combinés « Or + EUR/USD » (06/12/2026) : vue qui additionne en temps réel un compte or 0,5 %
- * et le compte EUR/USD H4 de même taille, comme un seul capital. Aucun état serveur : les deux comptes
- * réels continuent de tourner séparément (chacun garde ses règles et son arrêt FTMO propre).
+ * Comptes combinés : vues qui additionnent en temps réel plusieurs comptes réels de même capital, comme un seul capital.
+ * « Or + EUR/USD » (06/12/2026) : or 0,5 % + EUR/USD H4 ; chaque compte garde son arrêt FTMO propre.
+ * « Tout-en-un 80k » (06/12/2026) : 6 sous-comptes de 80 000 € à 0,25 % (or M15, or H1, EUR/USD H4, 3 ranges) ;
+ * le serveur applique les règles FTMO au total et met en pause tous les sous-comptes en cas de dépassement.
  */
 export const COMBO_SLOTS = {
   "combo-20k": ["main", "eurusd-h4"],
   "combo-40k": ["40k", "eurusd-h4-40k"],
   "combo-80k": ["80k", "eurusd-h4-80k"],
-} as const satisfies Record<string, readonly [GoldSlot, GoldSlot]>;
+  "combo-mix": MIX_SLOTS,
+} as const satisfies Record<string, readonly GoldSlot[]>;
 export type ComboSlot = keyof typeof COMBO_SLOTS;
 export type ViewSlot = GoldSlot | ComboSlot;
 export const isComboSlot = (slot: ViewSlot): slot is ComboSlot => slot in COMBO_SLOTS;
-export const COMBO_LABEL: Record<ComboSlot, string> = { "combo-20k": "Or + EUR/USD · 20k", "combo-40k": "Or + EUR/USD · 40k", "combo-80k": "Or + EUR/USD · 80k" };
+export const COMBO_LABEL: Record<ComboSlot, string> = { "combo-20k": "Or + EUR/USD · 20k", "combo-40k": "Or + EUR/USD · 40k", "combo-80k": "Or + EUR/USD · 80k", "combo-mix": "Tout-en-un · 80k" };
 
-/** Additionne deux comptes de même capital : solde = gains des deux sur un seul capital, courbe additionnée. */
-export function mergeGoldStates(gold: GoldM15State, eur: GoldM15State): GoldM15State {
-  const capital = gold.account.initialCapital, capEur = eur.account.initialCapital;
-  const points = [...gold.equity.map(p => ({ ...p, src: 0 })), ...eur.equity.map(p => ({ ...p, src: 1 }))].sort((a, b) => a.time - b.time);
-  let lastG: { equity: number; balance: number } = { equity: capital, balance: capital }, lastE: { equity: number; balance: number } = { equity: capEur, balance: capEur };
+/** Additionne des comptes de même capital : solde = capital + gains de tous, courbe additionnée (dernière valeur connue). */
+export function mergeStates(states: GoldM15State[], name = "Compte combiné"): GoldM15State {
+  const [first] = states;
+  if (states.length === 1) return first;
+  const capital = first.account.initialCapital;
+  const extra = states.slice(1).reduce((s, st) => s + st.account.initialCapital, 0);
+  const points = states.flatMap((st, src) => st.equity.map(p => ({ ...p, src }))).sort((a, b) => a.time - b.time);
+  const last: { equity: number; balance: number }[] = states.map(st => ({ equity: st.account.initialCapital, balance: st.account.initialCapital }));
   const equity: GoldM15State["equity"] = [];
   for (const p of points) {
-    if (p.src === 0) lastG = p; else lastE = p;
-    const point = { time: p.time, equity: lastG.equity + lastE.equity - capEur, balance: lastG.balance + lastE.balance - capEur };
+    last[p.src] = p;
+    const point = { time: p.time, equity: last.reduce((s, x) => s + x.equity, 0) - extra, balance: last.reduce((s, x) => s + x.balance, 0) - extra };
     if (equity.length && equity[equity.length - 1].time === p.time) equity[equity.length - 1] = point; else equity.push(point);
   }
   return {
-    ...gold,
-    rules: { ...gold.rules, name: "Or + EUR/USD (compte combiné)" },
-    running: gold.running || eur.running,
-    balance: gold.balance + eur.balance - capEur,
-    positions: [...gold.positions, ...eur.positions].sort((a, b) => a.entryTime - b.entryTime),
-    trades: [...gold.trades, ...eur.trades].sort((a, b) => a.exitTime - b.exitTime),
-    signals: [...gold.signals, ...eur.signals].sort((a, b) => a.time - b.time),
+    ...first,
+    account: { ...first.account, initialCapital: capital },
+    rules: { ...first.rules, name },
+    running: states.some(st => st.running),
+    balance: states.reduce((s, st) => s + st.balance, 0) - extra,
+    positions: states.flatMap(st => st.positions).sort((a, b) => a.entryTime - b.entryTime),
+    trades: states.flatMap(st => st.trades).sort((a, b) => a.exitTime - b.exitTime),
+    signals: states.flatMap(st => st.signals).sort((a, b) => a.time - b.time),
     equity: equity.slice(-6000),
   };
 }
 
-export function mergeSnapshots(gold: CloudPaperSnapshot, eur: CloudPaperSnapshot): CloudPaperSnapshot {
-  const g = gold.state && isGoldM15State(gold.state) ? gold.state : null;
-  const e = eur.state && isGoldM15State(eur.state) ? eur.state : null;
+/** Compatibilité : or + EUR/USD. */
+export const mergeGoldStates = (gold: GoldM15State, eur: GoldM15State) => mergeStates([gold, eur], "Or + EUR/USD (compte combiné)");
+
+export function mergeSnapshots(snaps: CloudPaperSnapshot[], name = "Compte combiné"): CloudPaperSnapshot {
+  const states = snaps.map(s => s.state && isGoldM15State(s.state) ? s.state : null).filter((s): s is GoldM15State => s !== null);
   return {
-    configured: gold.configured && eur.configured,
-    revision: gold.revision,
-    running: gold.running && eur.running,
-    lastCycleAt: gold.lastCycleAt,
-    state: g && e ? mergeGoldStates(g, e) : g ?? e,
-    strategy: gold.strategy,
+    configured: snaps.every(s => s.configured),
+    revision: snaps[0].revision,
+    running: snaps.every(s => s.running),
+    lastCycleAt: snaps[0].lastCycleAt,
+    state: states.length ? mergeStates(states, name) : null,
+    strategy: snaps[0].strategy,
   };
 }
 
-export const mergeJournals = <T extends JournalEvent>(a: T[], b: T[]) =>
-  [...a, ...b].sort((x, y) => Date.parse(y.occurred_at) - Date.parse(x.occurred_at));
+export const mergeJournals = <T extends JournalEvent>(...lists: T[][]) =>
+  lists.flat().sort((x, y) => Date.parse(y.occurred_at) - Date.parse(x.occurred_at));
 
-/** Résumé pour le sélecteur : résultat cumulé des deux comptes. */
+/** Résumé pour le sélecteur : résultat cumulé des comptes. */
 export function comboSummary(slot: ComboSlot, accounts: CloudAccountSummary[]): CloudAccountSummary | undefined {
-  const [gs, es] = COMBO_SLOTS[slot];
-  const g = accounts.find(a => a.slot === gs), e = accounts.find(a => a.slot === es);
-  if (!g || !e) return undefined;
-  const configured = g.configured && e.configured;
+  const subs = COMBO_SLOTS[slot].map(s => accounts.find(a => a.slot === s));
+  if (subs.some(a => !a)) return undefined;
+  const list = subs as CloudAccountSummary[];
+  const configured = list.every(a => a.configured), extra = list.slice(1).reduce((s, a) => s + a.capital, 0);
   return {
-    slot: gs, configured, running: g.running && e.running, capital: g.capital,
-    balance: configured ? (g.balance ?? g.capital) + (e.balance ?? e.capital) - e.capital : null,
-    equity: configured ? (g.equity ?? g.capital) + (e.equity ?? e.capital) - e.capital : null,
-    trades: g.trades + e.trades, positions: g.positions + e.positions,
+    slot: list[0].slot, configured, running: list.every(a => a.running), capital: list[0].capital,
+    balance: configured ? list.reduce((s, a) => s + (a.balance ?? a.capital), 0) - extra : null,
+    equity: configured ? list.reduce((s, a) => s + (a.equity ?? a.capital), 0) - extra : null,
+    trades: list.reduce((s, a) => s + a.trades, 0), positions: list.reduce((s, a) => s + a.positions, 0),
   };
 }

@@ -45,7 +45,7 @@ export default defineHandler(async event => {
     if (!existing) {
       const risk = GOLD_SLOT_RISK[slot];
       const swing = SWING_SLOTS[slot], asiaId = ASIA_SLOTS[slot];
-      const state = asiaId ? createAsiaState(ASIA_CONFIGS[asiaId], capital) : swing ? createSwingState(SWING_CONFIGS[swing], capital) : createGoldM15State(capital, Date.now(), null, risk);
+      const state = asiaId ? createAsiaState(ASIA_CONFIGS[asiaId], capital, Date.now(), risk) : swing ? createSwingState(SWING_CONFIGS[swing], capital, Date.now(), risk) : createGoldM15State(capital, Date.now(), null, risk);
       await createCloudPaperAccount(settings, id, state, swing || asiaId ? state.rules : goldRulesSnapshot(capital, risk), slot);
       return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR", account: slot };
     }

@@ -11,7 +11,8 @@ import {
 } from "../../../utils/cloud-paper";
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getAsiaCandles, getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
-import { ASIA_SLOTS, isAsiaSlot, isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { ASIA_SLOTS, isAsiaSlot, isMixSlot, isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { mergeStates } from "../../../../src/lib/pro/combo";
 import { ASIA_CONFIGS, asianRangeSeries, quoteToEurBars } from "../../../../src/lib/paper/asian-range";
 import type { GoldM15Feed } from "../../../../src/lib/paper/gold-m15-engine";
 import { SWING_CONFIGS, swingSeriesForM15, swingSignalsAllOffsets } from "../../../../src/lib/paper/swing-pullback";
@@ -87,6 +88,8 @@ export default defineHandler(async event => {
         console.error(`Bougies ${cfg.symbol} M15 indisponibles :`, error instanceof Error ? error.message : "erreur inconnue");
       }
     }
+    // Compte « Tout-en-un 80k » : sous-comptes avancés ici, règles FTMO appliquées ensuite au total.
+    const mixNext = new Map<string, GoldCloudPaperRow["state"]>();
     for (const account of [...gold, ...swing, ...asia]) {
       try {
         const swingId = SWING_SLOTS[account.slot], asiaId = ASIA_SLOTS[account.slot];
@@ -98,6 +101,7 @@ export default defineHandler(async event => {
           ? advanceGoldM15(account.state, swingId === "EURUSD_H4" ? { ...feed, xau: feed.eurusd } : feed, { signals: swingSeries.get(swingId) })
           : advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
+        if (isMixSlot(account.slot)) { mixNext.set(`${account.user_id}|${account.slot}`, next); continue; }
         // Règles FTMO (simulation) : limite de perte dépassée = challenge échoué, moteur mis en pause
         // (les positions ouvertes restent gérées jusqu'à leur sortie). Objectif atteint = simple notification.
         const before = ftmoChallenge(account.state, feed.fetchedAt), after = ftmoChallenge(next, feed.fetchedAt);
@@ -117,6 +121,37 @@ export default defineHandler(async event => {
       } catch (error) {
         errors++;
         console.error("Cycle GOLD M15 refusé :", error instanceof Error ? error.message : "erreur inconnue");
+      }
+    }
+    const mixRows = accounts.filter((account): account is GoldCloudPaperRow => account.kind === "GOLD_M15" && isMixSlot(account.slot));
+    for (const userId of new Set(mixRows.map(row => row.user_id))) {
+      const rows = mixRows.filter(row => row.user_id === userId);
+      const nexts = rows.map(row => mixNext.get(`${userId}|${row.slot}`) ?? null);
+      if (nexts.every(n => n === null)) continue;
+      try {
+        const before = ftmoChallenge(mergeStates(rows.map(r => r.state)), feed.fetchedAt);
+        const after = ftmoChallenge(mergeStates(rows.map((r, i) => nexts[i] ?? r.state)), feed.fetchedAt);
+        let ftmo: AccountCycle["ftmo"] = null;
+        if (after.breached && rows.some((r, i) => (nexts[i] ?? r.state).running)) {
+          // Limite FTMO dépassée sur le total : tous les sous-comptes en pause (positions ouvertes gérées jusqu'à leur sortie).
+          rows.forEach((r, i) => { const n = nexts[i] ?? structuredClone(r.state); n.running = false; nexts[i] = n; });
+          ftmo = { kind: after.dailyLoss >= after.dailyLimit ? "breach-daily" : "breach-total", loss: after.dailyLoss >= after.dailyLimit ? after.dailyLoss : after.totalLoss, limit: after.dailyLoss >= after.dailyLimit ? after.dailyLimit : after.totalLimit };
+        } else if (after.passed && !before.passed) {
+          ftmo = { kind: "passed", profit: after.profit, days: after.days, initial: after.initial };
+        }
+        for (let i = 0; i < rows.length; i++) {
+          const next = nexts[i]; if (!next) continue;
+          if (await commitCloudPaperCycle(settings, rows[i], next, cloudGoldEventsForCycle(rows[i].state, next))) {
+            committed++;
+            const list = changes.get(userId) ?? [];
+            list.push({ slot: rows[i].slot, previous: rows[i].state, next, ftmo });
+            ftmo = null;
+            changes.set(userId, list);
+          } else conflicts++;
+        }
+      } catch (error) {
+        errors++;
+        console.error("Cycle Tout-en-un refusé :", error instanceof Error ? error.message : "erreur inconnue");
       }
     }
     // Notifications best-effort : une erreur d'envoi n'annule jamais le cycle.

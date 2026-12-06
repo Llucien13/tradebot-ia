@@ -171,16 +171,17 @@ export interface AccountCycle { slot: GoldSlot; previous: GoldM15State; next: Go
 
 /** Notification « challenge échoué » ou « objectif atteint » d'un compte. */
 export function ftmoMessage(slot: GoldSlot, event: FtmoEvent): PushMessage {
+  const name = slot.startsWith("mix-") ? "Tout-en-un 80k" : GOLD_SLOT_LABEL[slot];
   if (event.kind === "passed") {
     return {
-      title: `🏆 Objectif FTMO atteint · compte ${GOLD_SLOT_LABEL[slot]}`,
+      title: `🏆 Objectif FTMO atteint · compte ${name}`,
       body: `${eur(event.profit, true)} (+${(event.profit / event.initial * 100).toFixed(1).replace(".", ",")} %) en ${event.days} jours de trading. Le compte continue de trader. (PAPER)`,
       tag: `ftmo-passed-${slot}`,
     };
   }
   return {
-    title: `⛔ Challenge FTMO échoué · compte ${GOLD_SLOT_LABEL[slot]}`,
-    body: `${event.kind === "breach-daily" ? "Perte du jour" : "Perte totale"} ${eur(event.loss)} ≥ ${eur(event.limit)} (${event.kind === "breach-daily" ? "5" : "10"} %). Moteur mis en pause ; les positions ouvertes restent gérées. (PAPER)`,
+    title: `⛔ Challenge FTMO échoué · compte ${name}`,
+    body: `${event.kind === "breach-daily" ? "Perte du jour" : "Perte totale"} ${eur(event.loss)} ≥ ${eur(event.limit)} (${event.kind === "breach-daily" ? "5" : "10"} %). ${slot.startsWith("mix-") ? "Tous les sous-comptes mis en pause" : "Moteur mis en pause"} ; les positions ouvertes restent gérées. (PAPER)`,
     tag: `ftmo-breach-${slot}`,
   };
 }

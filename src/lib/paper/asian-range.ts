@@ -98,8 +98,8 @@ export function quoteToEurBars(market: GoldCandle[], eurusd: GoldCandle[], cfg: 
 }
 
 /** Compte PAPER d'essai : même structure qu'un compte GOLD (affichage, FTMO, notifications), règles du marché. */
-export function createAsiaState(cfg: AsiaConfig, capital: GoldCapital = 20000, createdAt = Date.now()): GoldM15State {
-  const state = createGoldM15State(capital, createdAt, null, 0.5);
+export function createAsiaState(cfg: AsiaConfig, capital: GoldCapital = 20000, createdAt = Date.now(), riskPercent = 0.5): GoldM15State {
+  const state = createGoldM15State(capital, createdAt, null, riskPercent);
   const r = state.rules;
   r.name = cfg.label;
   r.symbol = cfg.symbol;

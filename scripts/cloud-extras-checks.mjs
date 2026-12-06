@@ -165,6 +165,14 @@ try {
   check(mg.equity.length === 3 && Math.abs(mg.equity[1].equity - 20000) < 1e-6 && Math.abs(mg.equity[2].equity - 20113.39) < 1e-6, "Combined equity curve adds the last known equity of each account.");
   check(combo.isComboSlot("combo-40k") && !combo.isComboSlot("40k") && combo.COMBO_SLOTS["combo-80k"][1] === "eurusd-h4-80k", "Combined slots map gold 0.5 % + EUR/USD of the same size.");
 
+  // Tout-en-un 80k : 6 sous-comptes de 80 000 € à 0,25 %, addition sur un seul capital.
+  const subs = [0, 1, 2].map(k => ({ ...closed, account: { ...closed.account, initialCapital: 80000 }, balance: 80000 + (k - 1) * 500, equity: [{ time: T + k * 60_000, equity: 80000 + (k - 1) * 500, balance: 80000 + (k - 1) * 500 }] }));
+  const mx = combo.mergeStates(subs, "Tout-en-un");
+  check(Math.abs(mx.balance - 80000) < 1e-6 && mx.account.initialCapital === 80000 && Math.abs(mx.equity.at(-1).equity - 80000) < 1e-6 && mx.rules.name === "Tout-en-un", "All-in-one view: sub-accounts added on one 80k capital.");
+  check(combo.COMBO_SLOTS["combo-mix"].length === 6 && model.MIX_SLOTS.every(s => model.GOLD_SLOT_RISK[s] === 0.25 && model.GOLD_SLOT_CAPITAL[s] === 80000) && model.SWING_SLOTS["mix-h1"] === "XAUUSD_DONCH_H1" && model.ASIA_SLOTS["mix-usdjpy"] === "USDJPY_ASIA" && model.isMixSlot("mix-gold"), "All-in-one 80k: six sub-accounts at 0.25 % (gold M15, gold H1, EUR/USD H4, three ranges).");
+  const mixState = swing.createSwingState(swing.SWING_CONFIGS.XAUUSD_DONCH_H1, 80000, T, 0.25);
+  check(mixState.rules.reference.riskPercent === 0.25 && mixState.rules.cloudOverlay.maxOpenRiskPercent === 0.5 && model.goldStateSchema.safeParse(mixState).success, "Trial accounts accept a 0.25 % risk (open risk capped at 0.5 %).");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

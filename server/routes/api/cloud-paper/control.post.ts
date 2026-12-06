@@ -2,7 +2,8 @@ import { defineHandler } from "nitro";
 import { createError, readBody, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
 import { commitCloudPaperCycle, getCloudPaperAccount, requireCloudPaperUser, type CloudPaperEvent } from "../../../utils/cloud-paper";
-import { goldSlotSchema } from "../../../../src/lib/paper/gold-m15-model";
+import { goldSlotSchema, isMixSlot, MIX_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { mergeStates } from "../../../../src/lib/pro/combo";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
 
 const controlSchema = z.object({ running: z.boolean(), expectedRevision: z.number().int().nonnegative(), account: goldSlotSchema.default("main") }).strict();
@@ -22,6 +23,14 @@ export default defineHandler(async event => {
     const next = structuredClone(account.state);
     if (parsed.data.running && !next.running && ftmoChallenge(next).breached) {
       throw createError({ statusCode: 409, statusMessage: "Challenge FTMO échoué sur ce compte (limite de perte dépassée) : redémarrage refusé." });
+    }
+    if (parsed.data.running && !next.running && isMixSlot(slot)) {
+      // Tout-en-un : la limite FTMO porte sur le total des sous-comptes.
+      const subs = (await Promise.all(MIX_SLOTS.map(s => s === slot ? account : getCloudPaperAccount(settings, id, s))))
+        .filter(a => a?.kind === "GOLD_M15").map(a => (a as typeof account & { kind: "GOLD_M15" }).state);
+      if (subs.length && ftmoChallenge(mergeStates(subs)).breached) {
+        throw createError({ statusCode: 409, statusMessage: "Challenge FTMO échoué sur le compte Tout-en-un (limite de perte du total dépassée) : redémarrage refusé." });
+      }
     }
     if (parsed.data.running && !next.running) {
       const now = Date.now();
