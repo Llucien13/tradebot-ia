@@ -4,7 +4,7 @@ import type { PaperCandle, PaperFeed, PaperTimeframe } from "../../src/lib/paper
 import type { GoldM15Feed } from "../../src/lib/paper/gold-m15-engine";
 
 const responseSchema = z.object({
-  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD", "XAG/USD"]), interval: z.enum(["15min", "1h", "4h", "1day"]) }),
+  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD", "XAG/USD", "USD/JPY", "GBP/USD"]), interval: z.enum(["15min", "1h", "4h", "1day"]) }),
   values: z.array(z.object({
     datetime: z.string().regex(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/),
     open: z.coerce.number().finite().positive(),
@@ -22,7 +22,7 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
   return loadSeries("XAU/USD", timeframe, 2000, apiKey);
 }
 
-type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD";
+type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD" | "USD/JPY" | "GBP/USD";
 type TwelveInterval = "15min" | "1h" | "4h" | "1day";
 
 // One Twelve Data credit per call, whatever the outputsize.
@@ -143,6 +143,15 @@ export async function getGoldM15Feed(apiKey: string): Promise<GoldM15Feed> {
 export async function getSwingCandles(symbol: "EUR/USD", interval: "1h", apiKey: string) {
   // 5 000 bougies H1 ≈ 208 jours ≈ 1 250 bougies H4 : assez pour l'EMA200 H4.
   return loadSeries(symbol, interval, 5000, apiKey);
+}
+
+/**
+ * Comptes d'essai « cassure du range asiatique » : M15 USD/JPY ou GBP/USD (1 crédit par marché et par cycle,
+ * seulement pendant la fenêtre utile ou avec une position ouverte). 5 000 bougies : le moteur exige 1 000 bougies
+ * clôturées et l'historique couvre largement un week-end ou quelques cycles sautés.
+ */
+export async function getAsiaCandles(symbol: "USD/JPY" | "GBP/USD", apiKey: string) {
+  return loadSeries(symbol, "15min", 5000, apiKey);
 }
 
 export function getTwelveDataApiKey(runtimeKey = ""): string {

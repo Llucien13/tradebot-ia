@@ -191,6 +191,28 @@ export function ExportPanel() {
   </Panel>;
 }
 
+/* ───────────── Comptes d'essai « cassure du range asiatique » ───────────── */
+
+const ASIA_REPLAY: Record<string, string> = {
+  "asia-usdjpy": "USD/JPY",
+  "asia-gbpusd": "GBP/USD",
+  "asia-eurusd": "EUR/USD",
+};
+
+/** Remplace le graphique de l'or pour les comptes range asiatique. */
+export function AsiaTrialPanel({ compact = false }: { compact?: boolean }) {
+  const { gold, slot } = useCloud();
+  const last = gold?.lastPrice;
+  const market = ASIA_REPLAY[slot] ?? "Forex";
+  return <Panel title={`${market} · cassure du range asiatique (essai)`} icon={LineChart}>
+    <div className="space-y-2 text-sm text-violet-100/80">
+      <p>Le bot note le plus haut et le plus bas de la nuit (01:00–08:00 heure de Paris en hiver). Entre 08:00 et 10:00, à la première clôture M15 au-dessus du plus haut il achète, en dessous du plus bas il vend. Stop de l’autre côté du range, objectif 4R, une seule tentative par jour, sortie au plus tard 14 h après l’entrée.</p>
+      {!compact && <p className="text-xs text-violet-200/60">Replay du moteur sur l’export FTMO, 20 000 € à 0,5 % : voir la page Stratégie. Environ 2 trades par semaine.</p>}
+      <p className="text-xs text-violet-200/60">Dernier prix {market} : <b className="text-white">{last ? price(last.price) : "N/A"}</b>{last ? ` · ${dateTime(last.time)}` : ""}. Prix téléchargés en semaine de 08:00 à minuit pour rester dans le quota gratuit Twelve Data.</p>
+    </div>
+  </Panel>;
+}
+
 /* ───────────── Compte d'essai EUR/USD H4 ───────────── */
 
 /** Remplace le graphique de l'or quand le compte d'essai EUR/USD est affiché. */

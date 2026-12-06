@@ -133,6 +133,22 @@ try {
   check(swing.donchianSignals(hb, cfgD, hb[259].time + H - 1).every(x => x.time !== hb[259].time), "Gold H1 Donchian ignores the H1 bar that is still open.");
   const ds = swing.createSwingState(cfgD, 40000, T);
   check(model.goldStateSchema.safeParse(ds).success && ds.rules.symbol === "XAU/USD" && ds.rules.reference.takeProfitR === 4 && ds.rules.reference.expiryBars === 120 && ds.rules.reference.contractSize === 100 && model.isGoldH1Slot("xau-h1-80k") && !model.isEurusdSwingSlot("xau-h1") && model.GOLD_SLOT_CAPITAL["xau-h1-40k"] === 40000, "Gold H1 trial account: valid XAU/USD state, 4R target, 30 h expiry, 20k/40k/80k slots.");
+  // Range asiatique : range 00–07 UTC, entrée sur la bougie suivant la première clôture au-delà (07–09 UTC), stop au bord opposé.
+  const asiaLib = await vite.ssrLoadModule("/src/lib/paper/asian-range.ts");
+  const cfgA = asiaLib.ASIA_CONFIGS.GBPUSD_ASIA;
+  const day0 = Date.UTC(2026, 11, 7), ab = [];
+  for (let d = -20; d <= 0; d++) for (let k = 0; k < 96; k++) { const t = day0 + d * 86_400_000 + k * 900_000; ab.push({ time: t, open: 1.27, high: 1.2710, low: 1.2690, close: 1.27 }); }
+  const i0 = ab.findIndex(b => b.time === day0 + 7 * 3600_000 + 900_000);
+  ab[i0] = { ...ab[i0], close: 1.2720, high: 1.2722 };
+  ab[i0 + 2] = { ...ab[i0 + 2], close: 1.2650, low: 1.2640 };
+  const as = asiaLib.asianRangeSeries(ab, cfgA);
+  check(as.go[i0 + 1] === 1 && Math.abs(as.dist[i0 + 1] - 0.0030) < 1e-6 && as.go[i0 + 3] === 0, "Asian range: first close above the 00–07 UTC range buys on the next bar, stop at the range low, one attempt per day.");
+  const late = ab.map(b => ({ ...b, open: 1.27, high: 1.2710, low: 1.2690, close: 1.27 })); const i9 = late.findIndex(b => b.time === day0 + 9 * 3600_000); late[i9] = { ...late[i9], close: 1.2720 };
+  check(asiaLib.asianRangeSeries(late, cfgA).go.every(x => x === 0), "Asian range: no entry from 09:00 UTC.");
+  const jpy = asiaLib.quoteToEurBars([{ time: day0, open: 150, high: 150, low: 150, close: 150 }], [{ time: day0 - 900_000, open: 1.1, high: 1.1, low: 1.1, close: 1.1 }], asiaLib.ASIA_CONFIGS.USDJPY_ASIA);
+  check(Math.abs(jpy[0].close - 165) < 1e-9, "USD/JPY P&L converted to euros with EUR/JPY = EUR/USD × USD/JPY.");
+  const asSt = asiaLib.createAsiaState(asiaLib.ASIA_CONFIGS.USDJPY_ASIA, 20000, T);
+  check(model.goldStateSchema.safeParse(asSt).success && asSt.rules.symbol === "USD/JPY" && asSt.rules.reference.takeProfitR === 4 && asSt.rules.reference.expiryBars === 56 && model.isAsiaSlot("asia-gbpusd") && !model.isSwingSlot("asia-gbpusd") && model.ASIA_SLOTS["asia-eurusd"] === "EURUSD_ASIA", "Asian range trial accounts: valid USD/JPY state, 4R target, 14 h expiry, three slots.");
   const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };
   const mixed = push.accountsCycleMessages([
     { slot: "main", previous: base, next: opened },

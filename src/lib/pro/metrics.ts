@@ -119,8 +119,8 @@ export const pct = (value: number | null | undefined, digits = 2, signed = false
 
 export const price = (value: number | null | undefined) => value == null || !Number.isFinite(value)
   ? "N/A"
-  // Forex (EUR/USD ≈ 1,08) à 5 décimales, métaux à 2.
-  : value.toLocaleString("fr-FR", Math.abs(value) < 20 ? { minimumFractionDigits: 5, maximumFractionDigits: 5 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Forex (EUR/USD ≈ 1,08) à 5 décimales, USD/JPY (≈ 155) à 3, métaux à 2.
+  : value.toLocaleString("fr-FR", Math.abs(value) < 20 ? { minimumFractionDigits: 5, maximumFractionDigits: 5 } : Math.abs(value) < 1000 ? { minimumFractionDigits: 3, maximumFractionDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export const dateTime = (value: number | string | null | undefined) => {
   if (value == null) return "N/A";

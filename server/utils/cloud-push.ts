@@ -104,8 +104,9 @@ export async function sendPushToUser(settings: Settings, userId: string, message
 
 const eur = (value: number, sign = false) =>
   `${sign && value > 0 ? "+" : ""}${value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-const px = (value: number, symbol?: string) => value.toLocaleString("fr-FR", symbol === "EUR/USD" ? { minimumFractionDigits: 5, maximumFractionDigits: 5 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const marketName = (symbol?: string) => symbol === "EUR/USD" ? "EUR/USD" : "or";
+const pxDigits = (symbol?: string) => symbol === "EUR/USD" || symbol === "GBP/USD" ? 5 : symbol === "USD/JPY" ? 3 : 2;
+const px = (value: number, symbol?: string) => value.toLocaleString("fr-FR", { minimumFractionDigits: pxDigits(symbol), maximumFractionDigits: pxDigits(symbol) });
+const marketName = (symbol?: string) => symbol && symbol !== "XAU/USD" ? symbol : "or";
 
 /** Notifications des positions ouvertes / clôturées pendant ce cycle. */
 export function goldCycleMessages(previous: GoldM15State, next: GoldM15State): PushMessage[] {

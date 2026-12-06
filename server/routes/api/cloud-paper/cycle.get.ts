@@ -10,8 +10,10 @@ import {
   type LegacyCloudPaperRow,
 } from "../../../utils/cloud-paper";
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
-import { getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
-import { isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { getAsiaCandles, getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
+import { ASIA_SLOTS, isAsiaSlot, isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { ASIA_CONFIGS, asianRangeSeries, quoteToEurBars } from "../../../../src/lib/paper/asian-range";
+import type { GoldM15Feed } from "../../../../src/lib/paper/gold-m15-engine";
 import { SWING_CONFIGS, swingSeriesForM15, swingSignalsAllOffsets } from "../../../../src/lib/paper/swing-pullback";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, isDailySummaryCycle, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
@@ -30,8 +32,10 @@ export default defineHandler(async event => {
   const active = accounts.filter((account): account is GoldCloudPaperRow =>
     account.kind === "GOLD_M15" && (account.running || account.state.positions.length > 0));
   // Comptes GOLD M15 et comptes d'essai « repli dans la tendance » (même moteur de gestion, signaux différents).
-  const gold = active.filter(account => !isSwingSlot(account.slot));
+  const gold = active.filter(account => !isSwingSlot(account.slot) && !isAsiaSlot(account.slot));
   const swing = active.filter(account => isSwingSlot(account.slot));
+  // Comptes d'essai « cassure du range asiatique » (USD/JPY, GBP/USD, EUR/USD).
+  const asia = active.filter(account => isAsiaSlot(account.slot));
   if (!legacy.length && !goldConfigured) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
 
   let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0, marketBars = 0, notified = 0;
@@ -68,11 +72,29 @@ export default defineHandler(async event => {
       const signals = swingSignalsAllOffsets(feed.xau, cfg, feed.fetchedAt);
       swingSeries.set("XAUUSD_DONCH_H1", closed => swingSeriesForM15(closed, signals, cfg));
     }
-    for (const account of [...gold, ...swing]) {
+    // Range asiatique : M15 du marché téléchargé (1 crédit) seulement en semaine de 07:00 à 23:00 UTC
+    // (entrées 07:00–09:00, expiration 14 h) ou si une position est ouverte ; l'EUR/USD M15 est déjà là.
+    const asiaFeeds = new Map<string, GoldM15Feed>();
+    const nowUTC = new Date(feed.fetchedAt), wd = nowUTC.getUTCDay(), hr = nowUTC.getUTCHours();
+    const inWindow = wd >= 1 && wd <= 5 && hr >= 7 && hr < 23;
+    for (const id of new Set(asia.filter(a => inWindow || a.state.positions.length > 0).map(a => ASIA_SLOTS[a.slot]!))) {
+      const cfg = ASIA_CONFIGS[id];
       try {
-        const swingId = SWING_SLOTS[account.slot];
+        const market = cfg.symbol === "EUR/USD" ? feed.eurusd : await getAsiaCandles(cfg.symbol, getTwelveDataApiKey());
+        asiaFeeds.set(id, { ...feed, xau: market, eurusd: quoteToEurBars(market, feed.eurusd, cfg) });
+      } catch (error) {
+        errors++;
+        console.error(`Bougies ${cfg.symbol} M15 indisponibles :`, error instanceof Error ? error.message : "erreur inconnue");
+      }
+    }
+    for (const account of [...gold, ...swing, ...asia]) {
+      try {
+        const swingId = SWING_SLOTS[account.slot], asiaId = ASIA_SLOTS[account.slot];
         if (swingId && !swingSeries.has(swingId)) continue; // pas de bougies longues : on retente au cycle suivant
-        const next = swingId
+        if (asiaId && !asiaFeeds.has(asiaId)) continue; // hors fenêtre ou bougies indisponibles : rattrapage au cycle suivant
+        const next = asiaId
+          ? advanceGoldM15(account.state, asiaFeeds.get(asiaId)!, { signals: closed => asianRangeSeries(closed, ASIA_CONFIGS[asiaId]) })
+          : swingId
           ? advanceGoldM15(account.state, swingId === "EURUSD_H4" ? { ...feed, xau: feed.eurusd } : feed, { signals: swingSeries.get(swingId) })
           : advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
@@ -117,9 +139,10 @@ export default defineHandler(async event => {
   }
 
   return {
-    processed: legacy.length + gold.length + swing.length,
+    processed: legacy.length + gold.length + swing.length + asia.length,
     gold: gold.length,
     swing: swing.length,
+    asia: asia.length,
     legacy: legacy.length,
     committed,
     conflicts,

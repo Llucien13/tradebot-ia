@@ -3,8 +3,8 @@ import { BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, Shie
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
-import { EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
-import { isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
+import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
+import { isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
@@ -19,7 +19,7 @@ export function ProHome() {
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
-      {isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
+      {isAsiaSlot(slot) ? <AsiaTrialPanel compact /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
       <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
@@ -34,7 +34,7 @@ export function ProManual() {
 export function ProTrading() {
   const { slot } = useCloud();
   return <>
-    {isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
+    {isAsiaSlot(slot) ? <AsiaTrialPanel /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
   </>;
 }
@@ -94,9 +94,19 @@ export function ProStrategy() {
   const { gold, slot } = useCloud();
   const r = (gold?.rules ?? GOLD_M15_RULES).reference;
   const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
-  const swing = isSwingSlot(slot);
+  const swing = isSwingSlot(slot), asia = isAsiaSlot(slot);
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-    {isGoldH1Slot(slot) ? <Panel title="Or · cassure Donchian H1 (essai)" icon={Target}>
+    {asia ? <Panel title={`${gold?.rules.symbol ?? "Forex"} · cassure du range asiatique (essai)`} icon={Target}>
+      <Row label="Range" value="plus haut / plus bas M15 de 00:00 à 07:00 UTC" />
+      <Row label="Signal" value="première clôture M15 au-delà du range entre 07:00 et 09:00 UTC" />
+      <Row label="Filtre" value="range ≤ 1 × ATR14 journalier de la veille · 1 tentative par jour" />
+      <Row label="Stop-loss" value="bord opposé du range" />
+      <Row label="Take-profit" value={`${r.takeProfitR} R`} />
+      <Row label="Expiration" value="14 heures" />
+      <Row label="Risque par trade" value={pct(r.riskPercent)} />
+      <Row label="Coûts simulés" value={`spread ${r.spreadUSD} · slippage ${r.slippageUSDPerSide} · commission ${r.commissionUSDPerLotPerSide}/lot/sens (devise de cotation)`} />
+      <p className="mt-3 text-[11px] text-violet-200/50">Compte d’essai décidé le 06/12/2026 après grille 2024–2026 sur les exports FTMO (positif chaque année sur USD/JPY, GBP/USD et EUR/USD, avantage modeste). Données Twelve Data M15.</p>
+    </Panel> : isGoldH1Slot(slot) ? <Panel title="Or · cassure Donchian H1 (essai)" icon={Target}>
       <Row label="Signal" value="clôture H1 au-delà du plus haut / plus bas des 20 bougies H1 précédentes" />
       <Row label="Tendance" value="dans le sens de l’EMA 200 H1" />
       <Row label="Entrée" value="ouverture M15 qui suit la clôture H1" />
@@ -130,7 +140,7 @@ export function ProStrategy() {
       <Row label="Positions simultanées" value={`${o.maxPositions} maximum`} />
       <Row label="Risque ouvert total" value={`≤ ${pct(o.maxOpenRiskPercent)}`} />
       <Row label="Perte du jour" value={`${money(o.dailyLossBlockEUR)} → nouvelles entrées bloquées`} />
-      <Row label="Sessions" value={swing ? "toute heure (hors week-end)" : "Londres / New York (07:00–22:00 UTC)"} />
+      <Row label="Sessions" value={swing ? "toute heure (hors week-end)" : asia ? "entrées 07:00–09:00 UTC" : "Londres / New York (07:00–22:00 UTC)"} />
       <Row label="Vendredi" value={`aucune entrée après ${o.fridayLastEntryHourUTC}:00 UTC, clôture 20:45 UTC`} />
       <Row label="Filtre actualités" value={o.newsFilter === "NFP_CPI_FOMC_30MIN" ? "NFP, CPI, Fed : pas d’entrée ±30 min" : "Non actif sur ce compte"} />
       <Row label="LIVE" value="OFF · aucun ordre réel" />

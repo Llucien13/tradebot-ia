@@ -61,20 +61,23 @@ export type GoldCapital = z.infer<typeof goldCapitalSchema>;
  * Comptes PAPER parallèles : mêmes signaux, capital et risque différents. « main » = compte historique 20k à 0,5 %.
  * Les comptes « -075 » risquent 0,75 % par trade (test comparatif du 06/12/2026).
  */
-export const GOLD_SLOTS = ["main", "40k", "80k", "20k-075", "40k-075", "80k-075", "eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k", "xau-h1", "xau-h1-40k", "xau-h1-80k"] as const;
+export const GOLD_SLOTS = ["main", "40k", "80k", "20k-075", "40k-075", "80k-075", "eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k", "xau-h1", "xau-h1-40k", "xau-h1-80k", "asia-usdjpy", "asia-gbpusd", "asia-eurusd"] as const;
 export type GoldSlot = typeof GOLD_SLOTS[number];
 export const goldSlotSchema = z.enum(GOLD_SLOTS);
-export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000, "20k-075": 20000, "40k-075": 40000, "80k-075": 80000, "eurusd-h4": 20000, "eurusd-h4-40k": 40000, "eurusd-h4-80k": 80000, "xau-h1": 20000, "xau-h1-40k": 40000, "xau-h1-80k": 80000 };
-export const GOLD_SLOT_RISK: Record<GoldSlot, number> = { main: 0.5, "40k": 0.5, "80k": 0.5, "20k-075": 0.75, "40k-075": 0.75, "80k-075": 0.75, "eurusd-h4": 0.5, "eurusd-h4-40k": 0.5, "eurusd-h4-80k": 0.5, "xau-h1": 0.5, "xau-h1-40k": 0.5, "xau-h1-80k": 0.5 };
-export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k · 0,75 %", "40k-075": "40k · 0,75 %", "80k-075": "80k · 0,75 %", "eurusd-h4": "EUR/USD H4 · 20k", "eurusd-h4-40k": "EUR/USD H4 · 40k", "eurusd-h4-80k": "EUR/USD H4 · 80k", "xau-h1": "Or H1 · 20k", "xau-h1-40k": "Or H1 · 40k", "xau-h1-80k": "Or H1 · 80k" };
+export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000, "20k-075": 20000, "40k-075": 40000, "80k-075": 80000, "eurusd-h4": 20000, "eurusd-h4-40k": 40000, "eurusd-h4-80k": 80000, "xau-h1": 20000, "xau-h1-40k": 40000, "xau-h1-80k": 80000, "asia-usdjpy": 20000, "asia-gbpusd": 20000, "asia-eurusd": 20000 };
+export const GOLD_SLOT_RISK: Record<GoldSlot, number> = { main: 0.5, "40k": 0.5, "80k": 0.5, "20k-075": 0.75, "40k-075": 0.75, "80k-075": 0.75, "eurusd-h4": 0.5, "eurusd-h4-40k": 0.5, "eurusd-h4-80k": 0.5, "xau-h1": 0.5, "xau-h1-40k": 0.5, "xau-h1-80k": 0.5, "asia-usdjpy": 0.5, "asia-gbpusd": 0.5, "asia-eurusd": 0.5 };
+export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k · 0,75 %", "40k-075": "40k · 0,75 %", "80k-075": "80k · 0,75 %", "eurusd-h4": "EUR/USD H4 · 20k", "eurusd-h4-40k": "EUR/USD H4 · 40k", "eurusd-h4-80k": "EUR/USD H4 · 80k", "xau-h1": "Or H1 · 20k", "xau-h1-40k": "Or H1 · 40k", "xau-h1-80k": "Or H1 · 80k", "asia-usdjpy": "USD/JPY · 20k", "asia-gbpusd": "GBP/USD · 20k", "asia-eurusd": "EUR/USD · 20k" };
 /** Libellé court (notifications). */
-export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75", "eurusd-h4": "EUR 20k", "eurusd-h4-40k": "EUR 40k", "eurusd-h4-80k": "EUR 80k", "xau-h1": "Or H1 20k", "xau-h1-40k": "Or H1 40k", "xau-h1-80k": "Or H1 80k" };
+export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75", "eurusd-h4": "EUR 20k", "eurusd-h4-40k": "EUR 40k", "eurusd-h4-80k": "EUR 80k", "xau-h1": "Or H1 20k", "xau-h1-40k": "Or H1 40k", "xau-h1-80k": "Or H1 80k", "asia-usdjpy": "USDJPY 20k", "asia-gbpusd": "GBPUSD 20k", "asia-eurusd": "EURUSD 20k" };
 /** Comptes d'essai à signaux injectés (src/lib/paper/swing-pullback.ts) : EUR/USD repli H4, or cassure Donchian H1. */
 export const SWING_SLOTS: Partial<Record<GoldSlot, "EURUSD_H4" | "XAUUSD_DONCH_H1">> = {
   "eurusd-h4": "EURUSD_H4", "eurusd-h4-40k": "EURUSD_H4", "eurusd-h4-80k": "EURUSD_H4",
   "xau-h1": "XAUUSD_DONCH_H1", "xau-h1-40k": "XAUUSD_DONCH_H1", "xau-h1-80k": "XAUUSD_DONCH_H1",
 };
 export const isEurusdSwingSlot = (slot: string) => SWING_SLOTS[slot as GoldSlot] === "EURUSD_H4";
+/** Comptes d'essai « cassure du range asiatique » (src/lib/paper/asian-range.ts). */
+export const ASIA_SLOTS: Partial<Record<GoldSlot, "USDJPY_ASIA" | "GBPUSD_ASIA" | "EURUSD_ASIA">> = { "asia-usdjpy": "USDJPY_ASIA", "asia-gbpusd": "GBPUSD_ASIA", "asia-eurusd": "EURUSD_ASIA" };
+export const isAsiaSlot = (slot: string) => slot in ASIA_SLOTS;
 export const isGoldH1Slot = (slot: string) => SWING_SLOTS[slot as GoldSlot] === "XAUUSD_DONCH_H1";
 export const isSwingSlot = (slot: string): slot is GoldSlot => slot in SWING_SLOTS;
 /** Blocage de perte du jour = 3 pertes complètes : 1,5 % du capital à 0,5 % de risque (300 € sur 20 000 €, inchangé). */
@@ -89,7 +92,7 @@ export const goldRulesSchema = z.object({
   id: z.literal(GOLD_M15_RULES.id),
   name: z.string(),
   /** XAU/USD (GOLD M15) ; EUR/USD pour le compte d'essai « repli dans la tendance » H4. */
-  symbol: z.enum(["XAU/USD", "EUR/USD"]),
+  symbol: z.enum(["XAU/USD", "EUR/USD", "USD/JPY", "GBP/USD"]),
   source: z.literal("src/ftmo/frozen.py"),
   reference: z.object({
     breakoutBars: z.literal(8), atrPeriod: z.literal(14), atrStopMultiplier: z.literal(2.5),
