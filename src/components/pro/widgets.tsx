@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, Layers, Pause, Play, PieChart, Target, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
 import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
@@ -224,15 +224,37 @@ export function MonthCalendar() {
   </Panel>;
 }
 
-/** Choix du compte affiché : 20k / 40k / 80k, à 0,5 % (référence) ou 0,75 % de risque. Mêmes signaux. */
+/** Choix du compte affiché : onglet de stratégie, puis les 3 comptes de cette stratégie. */
+const SWITCHER_GROUPS: [string, ViewSlot[]][] = [
+  ["Or 0,5 %", ["main", "40k", "80k"]],
+  ["Or 0,75 %", ["20k-075", "40k-075", "80k-075"]],
+  ["Or H1", ["xau-h1", "xau-h1-40k", "xau-h1-80k"]],
+  ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]],
+  ["Range asiatique", ["asia-usdjpy", "asia-gbpusd", "asia-eurusd"]],
+  ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]],
+];
+
 export function AccountSwitcher() {
   const { slot, setSlot, accounts } = useCloud();
-  const rows: [string, ViewSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["Or · cassure H1", ["xau-h1", "xau-h1-40k", "xau-h1-80k"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]], ["Range asiatique", ["asia-usdjpy", "asia-gbpusd", "asia-eurusd"]], ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]]];
-  return <div role="tablist" aria-label="Compte PAPER affiché" className="space-y-1.5">
-    {rows.map(([caption, slots]) => <div key={caption} className="grid grid-cols-[4.5rem_repeat(3,minmax(0,1fr))] items-center gap-1.5">
-      <span className="text-[10px] font-medium leading-tight text-violet-200/60">{caption}</span>
-      {slots.map(s => {
-        const a = isComboSlot(s) ? comboSummary(s, accounts) : accounts.find(item => item.slot === s);
+  const current = Math.max(0, SWITCHER_GROUPS.findIndex(([, slots]) => slots.includes(slot)));
+  const [group, setGroup] = useState(current);
+  useEffect(() => setGroup(current), [current]);
+  const summary = (s: ViewSlot) => isComboSlot(s) ? comboSummary(s, accounts) : accounts.find(item => item.slot === s);
+  const groupPnl = (slots: ViewSlot[]) => slots.reduce<number | null>((sum, s) => { const a = summary(s); return a?.configured && a.equity != null ? (sum ?? 0) + a.equity - a.capital : sum; }, null);
+  return <div className="space-y-2">
+    <div role="tablist" aria-label="Stratégie" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {SWITCHER_GROUPS.map(([caption, slots], i) => {
+        const on = i === group, running = slots.some(s => summary(s)?.running), pnl = i === 5 ? null : groupPnl(slots);
+        return <button key={caption} role="tab" aria-selected={on} onClick={() => setGroup(i)}
+          className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${on ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 bg-[#15102a]/90 text-violet-100/70 hover:border-violet-400/40"}`}>
+          {running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{caption}
+          {pnl != null && pnl !== 0 && <span className={`tabular-nums ${pnl > 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(pnl, true)}</span>}
+        </button>;
+      })}
+    </div>
+    <div role="tablist" aria-label="Compte PAPER affiché" className="grid grid-cols-3 gap-1.5">
+      {SWITCHER_GROUPS[group][1].map(s => {
+        const a = summary(s);
         const pnl = a?.configured && a.equity != null ? a.equity - a.capital : null;
         const active = s === slot;
         return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${isComboSlot(s) ? COMBO_LABEL[s] : GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
@@ -245,7 +267,7 @@ export function AccountSwitcher() {
           </span>
         </button>;
       })}
-    </div>)}
+    </div>
   </div>;
 }
 

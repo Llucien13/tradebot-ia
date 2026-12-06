@@ -4,13 +4,14 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
-import Index from "./pages/Index";
-import FTMO20K from "./pages/FTMO20K";
 import NotFound from "./pages/NotFound";
-import MonitorLayout from "./components/monitor/MonitorLayout";
 import ProLayout from "./components/pro/ProLayout";
 import { ProHome, ProJournal, ProManual, ProMore, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading } from "./pages/pro/ProPages";
 
+// Anciennes pages PC (MT5) chargées seulement à l'ouverture : démarrage plus léger de l'appli iPhone / PC.
+const Index = lazy(() => import("./pages/Index"));
+const FTMO20K = lazy(() => import("./pages/FTMO20K"));
+const MonitorLayout = lazy(() => import("./components/monitor/MonitorLayout"));
 const WorkspaceV85 = lazy(() => import("./pages/WorkspaceV85"));
 const MonitorPositions = lazy(() => import("./pages/MonitorPositions"));
 const MonitorJournalPage = lazy(() => import("./pages/MonitorJournalPage"));

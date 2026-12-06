@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   clearCloudPaperSession,
   readCloudAccounts,
@@ -79,12 +79,17 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Dernier état connu de chaque compte : affichage immédiat au changement de compte, mise à jour en arrière-plan.
+  const cache = useRef(new Map<ViewSlot, { snapshot: CloudPaperSnapshot; journal: CloudJournalEvent[] }>());
+  const slotRef = useRef(slot);
+  slotRef.current = slot;
 
   const expire = useCallback((reason: unknown) => {
     if (reason instanceof Error && reason.message.includes("Session Cloud expirée")) setSession(null);
   }, []);
 
   const loadState = useCallback(async (active: CloudPaperSession) => {
+    const asked = slot;
     setRefreshing(true);
     try {
       let nextSnapshot: CloudPaperSnapshot, nextJournal: CloudJournalEvent[], nextAccounts: Awaited<ReturnType<typeof readCloudAccounts>> | null;
@@ -100,9 +105,12 @@ export function CloudProvider({ children }: { children: ReactNode }) {
           readCloudPaperState(active, slot), readCloudPaperJournal(active, slot), readCloudAccounts(active).catch(() => null),
         ]);
       }
+      cache.current.set(asked, { snapshot: nextSnapshot, journal: nextJournal });
+      if (nextAccounts) setAccounts(nextAccounts);
+      // Réponse arrivée après un changement de compte : gardée en cache, pas affichée sur le mauvais compte.
+      if (slotRef.current !== asked) return;
       setSnapshot(nextSnapshot);
       setJournal(nextJournal);
-      if (nextAccounts) setAccounts(nextAccounts);
       setError("");
     } catch (reason) {
       setError(message(reason, "Lecture du compte PAPER Cloud impossible."));
@@ -138,7 +146,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!session) { setSnapshot(null); setJournal([]); setMarket(null); return; }
+    if (!session) { cache.current.clear(); setSnapshot(null); setJournal([]); setMarket(null); return; }
     void loadState(session);
     void loadMarket(session);
     // Le moteur tourne toutes les 15 min : 30 s pour l'état, 60 s pour les bougies suffisent largement.
@@ -159,7 +167,9 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     setSlot: next => {
       if (next === slot) return;
       try { window.localStorage.setItem(SLOT_KEY, next); } catch { /* préférence facultative */ }
-      setSnapshot(null); setJournal([]); setError(""); setNotice("");
+      const known = cache.current.get(next);
+      setSnapshot(known?.snapshot ?? null); setJournal(known?.journal ?? []); setError(""); setNotice("");
+      slotRef.current = next;
       setSlotState(next);
     },
     gold: snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state : null,
