@@ -230,7 +230,9 @@ const SWITCHER_GROUPS: [string, ViewSlot[]][] = [
   ["Or 0,75 %", ["20k-075", "40k-075", "80k-075"]],
   ["Or H1", ["xau-h1", "xau-h1-40k", "xau-h1-80k"]],
   ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]],
-  ["Range asiatique", ["asia-usdjpy", "asia-gbpusd", "asia-eurusd"]],
+  ["Range USD/JPY", ["asia-usdjpy", "asia-usdjpy-40k", "asia-usdjpy-80k"]],
+  ["Range GBP/USD", ["asia-gbpusd", "asia-gbpusd-40k", "asia-gbpusd-80k"]],
+  ["Range EUR/USD", ["asia-eurusd", "asia-eurusd-40k", "asia-eurusd-80k"]],
   ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]],
 ];
 
@@ -244,7 +246,7 @@ export function AccountSwitcher() {
   return <div className="space-y-2">
     <div role="tablist" aria-label="Stratégie" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {SWITCHER_GROUPS.map(([caption, slots], i) => {
-        const on = i === group, running = slots.some(s => summary(s)?.running), pnl = i === 5 ? null : groupPnl(slots);
+        const on = i === group, running = slots.some(s => summary(s)?.running), pnl = slots.some(isComboSlot) ? null : groupPnl(slots);
         return <button key={caption} role="tab" aria-selected={on} onClick={() => setGroup(i)}
           className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${on ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 bg-[#15102a]/90 text-violet-100/70 hover:border-violet-400/40"}`}>
           {running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{caption}
@@ -260,7 +262,7 @@ export function AccountSwitcher() {
         return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${isComboSlot(s) ? COMBO_LABEL[s] : GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
           className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
           <span className="flex items-center justify-center gap-1 text-[13px] font-semibold text-white">
-            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{s.startsWith("asia-") ? s.slice(5, 8).toUpperCase() + "/" + s.slice(8).toUpperCase() : `${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
+            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
           </span>
           <span className={`block text-[10px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
             {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}

@@ -148,7 +148,7 @@ try {
   const jpy = asiaLib.quoteToEurBars([{ time: day0, open: 150, high: 150, low: 150, close: 150 }], [{ time: day0 - 900_000, open: 1.1, high: 1.1, low: 1.1, close: 1.1 }], asiaLib.ASIA_CONFIGS.USDJPY_ASIA);
   check(Math.abs(jpy[0].close - 165) < 1e-9, "USD/JPY P&L converted to euros with EUR/JPY = EUR/USD × USD/JPY.");
   const asSt = asiaLib.createAsiaState(asiaLib.ASIA_CONFIGS.USDJPY_ASIA, 20000, T);
-  check(model.goldStateSchema.safeParse(asSt).success && asSt.rules.symbol === "USD/JPY" && asSt.rules.reference.takeProfitR === 4 && asSt.rules.reference.expiryBars === 56 && model.isAsiaSlot("asia-gbpusd") && !model.isSwingSlot("asia-gbpusd") && model.ASIA_SLOTS["asia-eurusd"] === "EURUSD_ASIA", "Asian range trial accounts: valid USD/JPY state, 4R target, 14 h expiry, three slots.");
+  check(model.goldStateSchema.safeParse(asSt).success && asSt.rules.symbol === "USD/JPY" && asSt.rules.reference.takeProfitR === 4 && asSt.rules.reference.expiryBars === 56 && model.isAsiaSlot("asia-gbpusd") && !model.isSwingSlot("asia-gbpusd") && model.ASIA_SLOTS["asia-eurusd"] === "EURUSD_ASIA" && model.ASIA_SLOTS["asia-usdjpy-80k"] === "USDJPY_ASIA" && model.GOLD_SLOT_CAPITAL["asia-gbpusd-40k"] === 40000, "Asian range trial accounts: valid USD/JPY state, 4R target, 14 h expiry, 20k/40k/80k per pair.");
   const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };
   const mixed = push.accountsCycleMessages([
     { slot: "main", previous: base, next: opened },
