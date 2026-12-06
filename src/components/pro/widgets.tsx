@@ -3,6 +3,7 @@ import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, 
 import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
 import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
 import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, GOLD_SLOTS, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { ftmoChallenge } from "@/lib/pro/ftmo";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
 import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
@@ -258,6 +259,11 @@ export function EngineControl() {
     </div>
   </Panel>;
   if (!gold) return <Panel title="Ancien compte Cloud" icon={CircleAlert}><p className="text-sm text-amber-100">Ce compte utilise l’ancien moteur. Ouvrez la page de migration : <a className="underline" href="/cloud-paper">/cloud-paper</a>.</p></Panel>;
+  const failed = !gold.running && ftmoChallenge(gold).breached;
+  if (failed) return <Panel title="Moteur PAPER" icon={CircleAlert}>
+    <p className="rounded-xl bg-rose-500/10 p-3 text-sm text-rose-100">Challenge FTMO échoué : une limite de perte (5 % par jour ou 10 % au total) a été dépassée. Le moteur a été mis en pause automatiquement ; les positions ouvertes restent gérées jusqu’à leur sortie.</p>
+    <p className="mt-2 text-[11px] text-violet-200/50">PAPER uniquement · LIVE OFF · aucun ordre réel n’est jamais envoyé.</p>
+  </Panel>;
   return <Panel title="Moteur PAPER" icon={gold.running ? Play : Pause}>
     <p className="text-sm text-violet-100/70">{gold.running ? `En marche depuis le ${dateTime(gold.startedAt)}. Une pause bloque les nouvelles entrées ; les positions ouvertes restent gérées jusqu’à leur sortie.` : "Arrêté. Au démarrage, le moteur commence après la dernière bougie clôturée : aucun trade rétroactif."}</p>
     <button disabled={busy} onClick={() => void setRunning(!gold.running)}

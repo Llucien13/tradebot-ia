@@ -13,6 +13,7 @@ import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshn
 import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, isDailySummaryCycle, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
+import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
 
 // Called every 15 minutes by the Supabase scheduler (pg_cron) and GitHub Actions (backup),
 // and once a day by the Vercel cron.
@@ -45,10 +46,20 @@ export default defineHandler(async event => {
       try {
         const next = advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
+        // Règles FTMO (simulation) : limite de perte dépassée = challenge échoué, moteur mis en pause
+        // (les positions ouvertes restent gérées jusqu'à leur sortie). Objectif atteint = simple notification.
+        const before = ftmoChallenge(account.state, feed.fetchedAt), after = ftmoChallenge(next, feed.fetchedAt);
+        let ftmo: AccountCycle["ftmo"] = null;
+        if (after.breached && next.running) {
+          next.running = false;
+          ftmo = { kind: after.dailyLoss >= after.dailyLimit ? "breach-daily" : "breach-total", loss: after.dailyLoss >= after.dailyLimit ? after.dailyLoss : after.totalLoss, limit: after.dailyLoss >= after.dailyLimit ? after.dailyLimit : after.totalLimit };
+        } else if (after.passed && !before.passed) {
+          ftmo = { kind: "passed", profit: after.profit, days: after.days, initial: after.initial };
+        }
         if (await commitCloudPaperCycle(settings, account, next, cloudGoldEventsForCycle(account.state, next))) {
           committed++;
           const list = changes.get(account.user_id) ?? [];
-          list.push({ slot: account.slot, previous: account.state, next });
+          list.push({ slot: account.slot, previous: account.state, next, ftmo });
           changes.set(account.user_id, list);
         } else conflicts++;
       } catch (error) {

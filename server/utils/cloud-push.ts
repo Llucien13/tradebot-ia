@@ -162,7 +162,26 @@ export function goldTradingHours(now: number) {
 
 /* ───────── Plusieurs comptes (20k / 40k / 80k) ───────── */
 
-export interface AccountCycle { slot: GoldSlot; previous: GoldM15State; next: GoldM15State }
+export type FtmoEvent =
+  | { kind: "breach-daily" | "breach-total"; loss: number; limit: number }
+  | { kind: "passed"; profit: number; days: number; initial: number };
+export interface AccountCycle { slot: GoldSlot; previous: GoldM15State; next: GoldM15State; ftmo?: FtmoEvent | null }
+
+/** Notification « challenge échoué » ou « objectif atteint » d'un compte. */
+export function ftmoMessage(slot: GoldSlot, event: FtmoEvent): PushMessage {
+  if (event.kind === "passed") {
+    return {
+      title: `🏆 Objectif FTMO atteint · compte ${GOLD_SLOT_LABEL[slot]}`,
+      body: `${eur(event.profit, true)} (+${(event.profit / event.initial * 100).toFixed(1).replace(".", ",")} %) en ${event.days} jours de trading. Le compte continue de trader. (PAPER)`,
+      tag: `ftmo-passed-${slot}`,
+    };
+  }
+  return {
+    title: `⛔ Challenge FTMO échoué · compte ${GOLD_SLOT_LABEL[slot]}`,
+    body: `${event.kind === "breach-daily" ? "Perte du jour" : "Perte totale"} ${eur(event.loss)} ≥ ${eur(event.limit)} (${event.kind === "breach-daily" ? "5" : "10"} %). Moteur mis en pause ; les positions ouvertes restent gérées. (PAPER)`,
+    tag: `ftmo-breach-${slot}`,
+  };
+}
 
 const order: GoldSlot[] = ["main", "40k", "80k"];
 const label = (slot: GoldSlot) => GOLD_SLOT_LABEL[slot];
@@ -176,6 +195,7 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
   if (items.length === 1 && items[0].slot === "main") {
     const only = items[0];
     const messages = goldCycleMessages(only.previous, only.next);
+    if (only.ftmo) messages.push(ftmoMessage(only.slot, only.ftmo));
     if (summary) messages.push(dailySummaryMessage(only.next, now));
     return messages;
   }
@@ -205,6 +225,7 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
       tag: `close-${id}`,
     });
   }
+  for (const item of items) if (item.ftmo) messages.push(ftmoMessage(item.slot, item.ftmo));
   if (summary) {
     const today = parisKey(now);
     const lines = items.map(({ slot, next }) => {

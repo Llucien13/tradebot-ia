@@ -89,6 +89,14 @@ try {
   check(closedGroup.length === 2 && closedGroup[0].body.includes("20k +213,39 €") && closedGroup[0].body.includes("40k +426,78 €") && closedGroup[1].title.includes("Résumé"), "Grouped close lists P&L per account, then one combined daily summary.");
   check(push.accountsCycleMessages([{ slot: "main", previous: base, next: opened }], false, T)[0].body.includes("risque"), "Single 20k account keeps the detailed notification.");
 
+  // Arrêt automatique FTMO et notifications associées.
+  const breachMsg = push.accountsCycleMessages([{ slot: "40k", previous: base, next: { ...base, running: false }, ftmo: { kind: "breach-daily", loss: 2050, limit: 2000 } }], false, T);
+  check(breachMsg.length === 1 && breachMsg[0].title.includes("échoué") && breachMsg[0].title.includes("40k") && breachMsg[0].body.includes("pause"), "FTMO breach produces a 'challenge échoué' notification for the account.");
+  const passMsg = push.accountsCycleMessages([{ slot: "main", previous: base, next: base, ftmo: { kind: "passed", profit: 2040, days: 6, initial: 20000 } }], false, T);
+  check(passMsg.length === 1 && passMsg[0].title.includes("Objectif FTMO atteint") && passMsg[0].body.includes("+10,2 %") && passMsg[0].body.includes("continue"), "FTMO target produces a success notification and trading continues.");
+  const ftmoLib = await vite.ssrLoadModule("/src/lib/pro/ftmo.ts");
+  check(ftmoLib.ftmoChallenge === extras.ftmoChallenge && ftmoLib.ftmoChallenge(s2, today + 1000).breached, "Shared FTMO module is used by both the app and the server.");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

@@ -8,6 +8,9 @@ import { cloudPushCommand } from "@/lib/cloud-paper-api";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
 import type { GoldM15State } from "@/lib/paper/gold-m15-model";
 import { Panel, Pill } from "./ui";
+import { FTMO_RULES, ftmoChallenge } from "@/lib/pro/ftmo";
+
+export { FTMO_RULES, ftmoChallenge };
 
 // Fonctions ajoutées le 04/12/2026 : notifications, suivi du challenge FTMO, courbe du capital, export.
 // PAPER uniquement, LIVE OFF : tout est calculé à partir de l'état réel du compte virtuel.
@@ -75,31 +78,6 @@ export function NotificationsBanner() {
 
 /* ───────────── Challenge FTMO (2-Step, phase 1) ───────────── */
 
-export const FTMO_RULES = { profitTargetPct: 10, maxDailyLossPct: 5, maxLossPct: 10, minTradingDays: 4 } as const;
-
-export function ftmoChallenge(state: GoldM15State, now = Date.now()) {
-  const initial = state.account.initialCapital;
-  const points = state.equity;
-  const equity = points[points.length - 1]?.equity ?? state.balance;
-  const today = parisDay(now).key;
-  let dayStart: number = initial, minToday = equity, minAll = Math.min(initial, equity);
-  for (const p of points) {
-    minAll = Math.min(minAll, p.equity);
-    if (parisDay(p.time).key < today) dayStart = p.equity;
-    else minToday = Math.min(minToday, p.equity);
-  }
-  const target = initial * FTMO_RULES.profitTargetPct / 100;
-  const dailyLimit = initial * FTMO_RULES.maxDailyLossPct / 100;
-  const totalLimit = initial * FTMO_RULES.maxLossPct / 100;
-  const profit = equity - initial;
-  const dailyLoss = Math.max(0, dayStart - minToday);
-  const totalLoss = Math.max(0, initial - minAll);
-  const days = new Set([...state.trades.map(t => parisDay(t.entryTime).key), ...state.positions.map(p => parisDay(p.entryTime).key)]).size;
-  const breached = dailyLoss >= dailyLimit || totalLoss >= totalLimit;
-  const passed = !breached && profit >= target && days >= FTMO_RULES.minTradingDays;
-  return { initial, equity, profit, target, dailyLoss, dailyLimit, totalLoss, totalLimit, days, breached, passed, dayStart };
-}
-
 function Bar({ value, max, tone }: { value: number; max: number; tone: "up" | "down" }) {
   const ratio = Math.max(0, Math.min(1, max > 0 ? value / max : 0));
   const color = tone === "up" ? "bg-emerald-500" : ratio > 0.8 ? "bg-rose-500" : ratio > 0.5 ? "bg-amber-400" : "bg-violet-400";
@@ -124,7 +102,7 @@ export function FtmoChallenge() {
         <Bar value={c.totalLoss} max={c.totalLimit} tone="down" />
       </div>
       <div className="flex justify-between border-t border-white/5 pt-2.5"><span className="text-violet-100/80">Jours de trading (min {FTMO_RULES.minTradingDays})</span><span className="tabular-nums text-white">{c.days}</span></div>
-      <p className="text-[11px] leading-snug text-violet-200/50">Règles FTMO 2-Step phase 1 appliquées au compte PAPER, journées en heure de Paris (FTMO compte à minuit heure de Prague, identique en pratique). Simulation indicative, sans lien avec un compte FTMO réel.</p>
+      <p className="text-[11px] leading-snug text-violet-200/50">Règles FTMO 2-Step phase 1 en euros, journées en heure de Paris (minuit CET, comme FTMO). Limite dépassée : le moteur se met en pause automatiquement. Objectif atteint : notification, le compte continue. Simulation sans lien avec un compte FTMO réel.</p>
     </div>}
   </Panel>;
 }
