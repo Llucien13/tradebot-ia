@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   clearCloudPaperSession,
+  readCloudAccounts,
   readCloudMarket,
   readCloudPaperJournal,
   readCloudPaperSession,
@@ -9,11 +10,12 @@ import {
   setCloudPaperRunning,
   setupGoldM15CloudPaper,
   signInCloudPaper,
+  type CloudAccountSummary,
   type CloudMarketBar,
   type CloudPaperSession,
   type CloudPaperSnapshot,
 } from "@/lib/cloud-paper-api";
-import { goldCapitalSchema, isGoldM15State, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, goldCapitalSchema, goldSlotSchema, isGoldM15State, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
 
 // Source unique de l'application Monitoring PRO : le compte PAPER Cloud GOLD M15 (Supabase).
 // PAPER uniquement, LIVE OFF : aucune action ici ne peut atteindre un broker.
@@ -28,6 +30,10 @@ interface CloudValue {
   gold: GoldM15State | null;
   journal: CloudJournalEvent[];
   market: CloudMarket | null;
+  /** Compte affiché : 20k (« main »), 40k ou 80k. */
+  slot: GoldSlot;
+  setSlot: (slot: GoldSlot) => void;
+  accounts: CloudAccountSummary[];
   marketError: string;
   error: string;
   notice: string;
@@ -51,7 +57,14 @@ export function useCloud() {
 
 const message = (reason: unknown, fallback: string) => reason instanceof Error ? reason.message : fallback;
 
+const SLOT_KEY = "tradebot.pro.account";
+const storedSlot = (): GoldSlot => {
+  try { return goldSlotSchema.catch("main").parse(window.localStorage.getItem(SLOT_KEY) ?? "main"); } catch { return "main"; }
+};
+
 export function CloudProvider({ children }: { children: ReactNode }) {
+  const [slot, setSlotState] = useState<GoldSlot>(storedSlot);
+  const [accounts, setAccounts] = useState<CloudAccountSummary[]>([]);
   const [checkingSession, setChecking] = useState(true);
   const [session, setSession] = useState<CloudPaperSession | null>(null);
   const [snapshot, setSnapshot] = useState<CloudPaperSnapshot | null>(null);
@@ -70,9 +83,12 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   const loadState = useCallback(async (active: CloudPaperSession) => {
     setRefreshing(true);
     try {
-      const [nextSnapshot, nextJournal] = await Promise.all([readCloudPaperState(active), readCloudPaperJournal(active)]);
+      const [nextSnapshot, nextJournal, nextAccounts] = await Promise.all([
+        readCloudPaperState(active, slot), readCloudPaperJournal(active, slot), readCloudAccounts(active).catch(() => null),
+      ]);
       setSnapshot(nextSnapshot);
       setJournal(nextJournal);
+      if (nextAccounts) setAccounts(nextAccounts);
       setError("");
     } catch (reason) {
       setError(message(reason, "Lecture du compte PAPER Cloud impossible."));
@@ -80,7 +96,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     } finally {
       setRefreshing(false);
     }
-  }, [expire]);
+  }, [expire, slot]);
 
   const loadMarket = useCallback(async (active: CloudPaperSession) => {
     try {
@@ -125,25 +141,32 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   }, [expire]);
 
   const value = useMemo<CloudValue>(() => ({
-    checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing,
+    checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, slot, accounts,
+    setSlot: next => {
+      if (next === slot) return;
+      try { window.localStorage.setItem(SLOT_KEY, next); } catch { /* préférence facultative */ }
+      setSnapshot(null); setJournal([]); setError(""); setNotice("");
+      setSlotState(next);
+    },
     gold: snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state : null,
     login: (email, password) => run(async () => { setSession(await signInCloudPaper(email.trim(), password)); }, "Connexion impossible."),
     logout: () => run(async () => { await clearCloudPaperSession(); setSession(null); }, "Déconnexion impossible."),
     refresh: async () => { if (session) await Promise.all([loadState(session), loadMarket(session)]); },
     createAccount: capital => run(async () => {
       if (!session) return;
-      const result = await setupGoldM15CloudPaper(session, goldCapitalSchema.parse(capital), false);
-      setNotice(`Compte PAPER GOLD M15 créé (${result.initialCapital.toLocaleString("fr-FR")} €). Le moteur reste arrêté jusqu’au démarrage.`);
+      const amount = slot === "main" ? goldCapitalSchema.parse(capital) : GOLD_SLOT_CAPITAL[slot];
+      const result = await setupGoldM15CloudPaper(session, amount, false, slot);
+      setNotice(`Compte PAPER ${GOLD_SLOT_LABEL[slot]} créé (${result.initialCapital.toLocaleString("fr-FR")} €). Le moteur reste arrêté jusqu’au démarrage.`);
       await loadState(session);
     }, "Création du compte impossible."),
     setRunning: running => run(async () => {
       if (!session || snapshot?.revision == null) return;
-      await setCloudPaperRunning(session, running, snapshot.revision);
+      await setCloudPaperRunning(session, running, snapshot.revision, slot);
       setNotice(running ? "Moteur PAPER démarré. LIVE reste désactivé, aucun ordre réel." : "Nouvelles entrées en pause. Les positions ouvertes restent gérées.");
       await loadState(session);
     }, "Commande refusée."),
     clearMessages: () => { setError(""); setNotice(""); },
-  }), [checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, run, loadState, loadMarket]);
+  }), [checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, slot, accounts, run, loadState, loadMarket]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

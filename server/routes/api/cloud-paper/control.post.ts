@@ -2,15 +2,17 @@ import { defineHandler } from "nitro";
 import { createError, readBody, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
 import { commitCloudPaperCycle, getCloudPaperAccount, requireCloudPaperUser, type CloudPaperEvent } from "../../../utils/cloud-paper";
+import { goldSlotSchema } from "../../../../src/lib/paper/gold-m15-model";
 
-const controlSchema = z.object({ running: z.boolean(), expectedRevision: z.number().int().nonnegative() }).strict();
+const controlSchema = z.object({ running: z.boolean(), expectedRevision: z.number().int().nonnegative(), account: goldSlotSchema.default("main") }).strict();
 
 export default defineHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
   const { id, settings } = await requireCloudPaperUser(event);
   const parsed = controlSchema.safeParse(await readBody(event));
   if (!parsed.success) throw createError({ statusCode: 422, statusMessage: "Commande Cloud PAPER invalide." });
-  const account = await getCloudPaperAccount(settings, id);
+  const slot = parsed.data.account;
+  const account = await getCloudPaperAccount(settings, id, slot);
   if (!account) throw createError({ statusCode: 404, statusMessage: "Compte Cloud PAPER non configuré." });
   if (account.revision !== parsed.data.expectedRevision) {
     throw createError({ statusCode: 409, statusMessage: "L’état Cloud PAPER a changé. Rechargez avant de commander." });
@@ -28,7 +30,7 @@ export default defineHandler(async event => {
     if (!await commitCloudPaperCycle(settings, account, next, [])) {
       throw createError({ statusCode: 409, statusMessage: "Conflit de révision Cloud PAPER. Rechargez l’état." });
     }
-    const latest = await getCloudPaperAccount(settings, id);
+    const latest = await getCloudPaperAccount(settings, id, slot);
     if (!latest) throw createError({ statusCode: 503, statusMessage: "Compte Cloud PAPER introuvable après commande." });
     return { configured: true, revision: latest.revision, running: latest.running, state: latest.state };
   }

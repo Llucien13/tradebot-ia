@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { AccountSwitcher } from "./widgets";
 import { BarChart3, BookOpen, CandlestickChart, Clock, Home, Layers, LogOut, Menu, NotebookPen, RefreshCw, Settings, ShieldCheck, Target, Wallet } from "lucide-react";
 import { CloudProvider, useCloud } from "@/lib/pro/cloud-context";
 import { money } from "@/lib/pro/metrics";
@@ -109,6 +110,7 @@ function Shell() {
         {(error || notice) && <div role={error ? "alert" : "status"} className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-sm ${error ? "border-rose-400/30 bg-rose-500/10 text-rose-100" : "border-violet-400/30 bg-violet-500/10 text-violet-50"}`}>
           <span>{error || notice}</span><button onClick={clearMessages} className="text-xs underline">OK</button>
         </div>}
+        {location.pathname !== "/mes-trades" && <AccountSwitcher />}
         <Outlet />
       </main>
 

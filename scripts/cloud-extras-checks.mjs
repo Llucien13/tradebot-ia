@@ -70,6 +70,25 @@ try {
   const bad = manual.manualCreateSchema.safeParse({ symbol: "XAU<script>", side: "BUY", lots: -1, entry: 0, exit: null, openedAt: "hier", closedAt: null, pnlEUR: null, note: null, extra: 1 });
   check(ok.success && !bad.success, "Manual trade validation accepts a clean trade and rejects invalid input.");
 
+  // Comptes parallèles 20k / 40k / 80k.
+  const s40 = model.createGoldM15State(40000, T), s80 = model.createGoldM15State(80000, T), s20 = model.createGoldM15State(20000, T);
+  check(s20.rules.cloudOverlay.dailyLossBlockEUR === 300 && s40.rules.cloudOverlay.dailyLossBlockEUR === 600 && s80.rules.cloudOverlay.dailyLossBlockEUR === 1200, "Daily loss block is 1.5 % of capital: 300 / 600 / 1 200 €.");
+  check(model.goldStateSchema.safeParse(s40).success && model.goldStateSchema.safeParse(s80).success && model.GOLD_SLOT_CAPITAL["40k"] === 40000 && model.GOLD_SLOT_CAPITAL["80k"] === 80000, "40k and 80k states are valid and mapped to their slots.");
+  const pos40 = { ...position, lots: 0.2, riskEUR: 181.9 }, pos80 = { ...position, lots: 0.4, riskEUR: 363.8 };
+  const grouped = push.accountsCycleMessages([
+    { slot: "80k", previous: { ...base, account: { ...base.account, initialCapital: 80000 } }, next: { ...base, positions: [pos80] } },
+    { slot: "main", previous: base, next: opened },
+    { slot: "40k", previous: base, next: { ...base, positions: [pos40] } },
+  ], false, T);
+  check(grouped.length === 1 && /20k 0.1 lot · 40k 0.2 lot · 80k 0.4 lot/.test(grouped[0].body), "Same signal on three accounts gives one notification listing each account's lots.");
+  const t40 = { ...trade, pnlEUR: 426.78 };
+  const closedGroup = push.accountsCycleMessages([
+    { slot: "main", previous: opened, next: closed },
+    { slot: "40k", previous: { ...base, positions: [pos40] }, next: { ...base, trades: [t40], balance: 20426.78 } },
+  ], true, T + 4 * 3600_000);
+  check(closedGroup.length === 2 && closedGroup[0].body.includes("20k +213,39 €") && closedGroup[0].body.includes("40k +426,78 €") && closedGroup[1].title.includes("Résumé"), "Grouped close lists P&L per account, then one combined daily summary.");
+  check(push.accountsCycleMessages([{ slot: "main", previous: base, next: opened }], false, T)[0].body.includes("risque"), "Single 20k account keeps the detailed notification.");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

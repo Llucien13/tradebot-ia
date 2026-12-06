@@ -1,7 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountInputSchema, paperCapitalSchema, paperStateSchema } from "@/lib/paper/model";
-import { goldCapitalSchema, goldRulesSchema, goldStateSchema } from "@/lib/paper/gold-m15-model";
+import { goldCapitalSchema, goldRulesSchema, goldStateSchema, type GoldSlot } from "@/lib/paper/gold-m15-model";
 import { strategySchema } from "@/lib/strategies";
 import { cloudMonitorJournalSchema, cloudMonitorSnapshotSchema } from "@/lib/cloud-monitor-model";
 
@@ -204,8 +204,8 @@ async function cloudRequest<T>(
   return payload as T;
 }
 
-export async function readCloudPaperState(session: CloudPaperSession) {
-  const response = await cloudRequest<unknown>("/api/cloud-paper/state", session);
+export async function readCloudPaperState(session: CloudPaperSession, account: GoldSlot = "main") {
+  const response = await cloudRequest<unknown>(`/api/cloud-paper/state?account=${account}`, session);
   const parsed = z.object({
     configured: z.boolean(),
     revision: z.number().int().nonnegative().nullable(),
@@ -235,12 +235,13 @@ export async function setupGoldM15CloudPaper(
   session: CloudPaperSession,
   initialCapital: z.infer<typeof goldCapitalSchema>,
   migrateLegacy = false,
+  account: GoldSlot = "main",
 ) {
   return cloudRequest<{ configured: boolean; running: boolean; engine: "GOLD_M15"; initialCapital: number; currency: string; migrated?: boolean }>(
     "/api/cloud-paper/setup",
     session,
     "POST",
-    { engine: "GOLD_M15", initialCapital: goldCapitalSchema.parse(initialCapital), migrateLegacy },
+    { engine: "GOLD_M15", initialCapital: goldCapitalSchema.parse(initialCapital), migrateLegacy, account },
   );
 }
 
@@ -248,17 +249,18 @@ export async function setCloudPaperRunning(
   session: CloudPaperSession,
   running: boolean,
   expectedRevision: number,
+  account: GoldSlot = "main",
 ) {
   return cloudRequest<{ configured: boolean; revision: number; running: boolean; state: CloudPaperSnapshot["state"] }>(
     "/api/cloud-paper/control",
     session,
     "POST",
-    { running, expectedRevision },
+    { running, expectedRevision, account },
   );
 }
 
-export async function readCloudPaperJournal(session: CloudPaperSession) {
-  const response = await cloudRequest<unknown>("/api/cloud-paper/journal?limit=100", session);
+export async function readCloudPaperJournal(session: CloudPaperSession, account: GoldSlot = "main") {
+  const response = await cloudRequest<unknown>(`/api/cloud-paper/journal?limit=100&account=${account}`, session);
   const parsed = z.object({
     events: z.array(z.object({
       event_id: z.string(),
@@ -352,4 +354,19 @@ export async function manualTradeCommand(session: CloudPaperSession, command: Ma
   const parsed = manualListSchema.safeParse(await cloudRequest<unknown>("/api/cloud-paper/manual", session, "POST", command));
   if (!parsed.success) throw new Error("Journal manuel illisible.");
   return parsed.data.trades as ManualTrade[];
+}
+
+export interface CloudAccountSummary {
+  slot: GoldSlot; configured: boolean; running: boolean; capital: number;
+  balance: number | null; equity: number | null; trades: number; positions: number;
+}
+
+/** Résumé des comptes PAPER 20k / 40k / 80k. */
+export async function readCloudAccounts(session: CloudPaperSession): Promise<CloudAccountSummary[]> {
+  const parsed = z.object({ accounts: z.array(z.object({
+    slot: z.enum(["main", "40k", "80k"]), configured: z.boolean(), running: z.boolean(), capital: z.number(),
+    balance: z.number().nullable(), equity: z.number().nullable(), trades: z.number(), positions: z.number(),
+  })) }).safeParse(await cloudRequest<unknown>("/api/cloud-paper/accounts", session));
+  if (!parsed.success) throw new Error("Liste des comptes illisible.");
+  return parsed.data.accounts as CloudAccountSummary[];
 }

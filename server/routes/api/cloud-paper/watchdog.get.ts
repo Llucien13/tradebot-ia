@@ -13,13 +13,15 @@ export default defineHandler(async event => {
   if (!goldTradingHours(now) || !goldTradingHours(now - 40 * 60_000)) return { checked: 0, alerts: 0, marketOpen: false };
   const accounts = await listCloudPaperAccounts(settings);
   let checked = 0, alerts = 0;
+  const alerted = new Set<string>();
   for (const account of accounts) {
     if (account.kind !== "GOLD_M15" || !account.running) continue;
     checked++;
     const last = account.state.lastCycle?.at ?? account.state.resumedAt ?? null;
     if (last === null) continue;
     const ageMin = Math.round((now - last) / 60_000);
-    if (ageMin < 40 || ageMin > 100) continue;
+    if (ageMin < 40 || ageMin > 100 || alerted.has(account.user_id)) continue;
+    alerted.add(account.user_id);
     alerts += await sendPushToUser(settings, account.user_id, [{
       title: "⚠️ Le bot ne tourne plus",
       body: `Aucun cycle depuis ${ageMin} min pendant les heures de marché. Ouvrez l’application pour vérifier l’état du système.`,

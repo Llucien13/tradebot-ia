@@ -2,7 +2,7 @@ import { defineHandler } from "nitro";
 import { createError, readBody, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
 import { accountInputSchema, PAPER_DEFAULT_CAPITAL, paperCapitalSchema } from "../../../../src/lib/paper/model";
-import { createGoldM15State, goldCapitalSchema, goldRulesSnapshot } from "../../../../src/lib/paper/gold-m15-model";
+import { createGoldM15State, goldCapitalSchema, goldRulesSnapshot, goldSlotSchema, GOLD_SLOT_CAPITAL } from "../../../../src/lib/paper/gold-m15-model";
 import { strategySchema } from "../../../../src/lib/strategies";
 import {
   commitCloudPaperCycle,
@@ -24,6 +24,8 @@ const legacySetupSchema = z.object({
 const goldSetupSchema = z.object({
   engine: z.literal("GOLD_M15"),
   initialCapital: goldCapitalSchema.default(20000),
+  /** Compte parallèle : 40k et 80k ont un capital fixe ; « main » garde le choix historique. */
+  account: goldSlotSchema.default("main"),
   /** Replace a stopped, flat legacy account. Its full state and strategy are kept in state.archive. */
   migrateLegacy: z.boolean().default(false),
 }).strict();
@@ -35,12 +37,15 @@ export default defineHandler(async event => {
 
   const gold = goldSetupSchema.safeParse(raw);
   if (gold.success) {
-    const existing = await getCloudPaperAccount(settings, id);
+    const slot = gold.data.account;
+    const capital = slot === "main" ? gold.data.initialCapital : GOLD_SLOT_CAPITAL[slot];
+    const existing = await getCloudPaperAccount(settings, id, slot);
     if (!existing) {
-      const state = createGoldM15State(gold.data.initialCapital);
-      await createCloudPaperAccount(settings, id, state, goldRulesSnapshot());
-      return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR" };
+      const state = createGoldM15State(capital);
+      await createCloudPaperAccount(settings, id, state, goldRulesSnapshot(capital), slot);
+      return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR", account: slot };
     }
+    if (slot !== "main") throw createError({ statusCode: 409, statusMessage: "Ce compte PAPER existe déjà." });
     if (existing.kind === "GOLD_M15") throw createError({ statusCode: 409, statusMessage: "Un compte GOLD M15 Cloud PAPER existe déjà." });
     if (!gold.data.migrateLegacy) throw createError({ statusCode: 409, statusMessage: "Un compte Cloud PAPER existe déjà : confirmez la migration vers GOLD M15." });
     if (existing.running || existing.state.position || existing.state.pending) {

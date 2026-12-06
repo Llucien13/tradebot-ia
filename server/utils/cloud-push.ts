@@ -2,7 +2,7 @@ import { createHash, createECDH } from "node:crypto";
 import webpush from "web-push";
 import { z } from "zod";
 import { serviceRequest } from "./cloud-paper";
-import type { GoldM15State } from "../../src/lib/paper/gold-m15-model";
+import { GOLD_SLOT_LABEL, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
 import { exitLabels } from "../../src/lib/pro/metrics";
 
 // Notifications Web Push (iPhone en application d'écran d'accueil, PC). PAPER uniquement, LIVE OFF.
@@ -158,4 +158,61 @@ export function goldTradingHours(now: number) {
   if (hour === 21 || hour === 22) return false;
   if (day === 5) return hour < 21;
   return true;
+}
+
+/* ───────── Plusieurs comptes (20k / 40k / 80k) ───────── */
+
+export interface AccountCycle { slot: GoldSlot; previous: GoldM15State; next: GoldM15State }
+
+const order: GoldSlot[] = ["main", "40k", "80k"];
+const label = (slot: GoldSlot) => GOLD_SLOT_LABEL[slot];
+
+/**
+ * Regroupe les notifications de tous les comptes d'un utilisateur : les comptes partagent les signaux,
+ * donc une ouverture ou une clôture identique ne produit qu'une alerte, avec le détail par compte.
+ */
+export function accountsCycleMessages(list: AccountCycle[], summary: boolean, now: number): PushMessage[] {
+  const items = [...list].sort((a, b) => order.indexOf(a.slot) - order.indexOf(b.slot));
+  if (items.length === 1 && items[0].slot === "main") {
+    const only = items[0];
+    const messages = goldCycleMessages(only.previous, only.next);
+    if (summary) messages.push(dailySummaryMessage(only.next, now));
+    return messages;
+  }
+  const messages: PushMessage[] = [];
+  const opens = new Map<string, { slot: GoldSlot; p: GoldM15State["positions"][number] }[]>();
+  const closes = new Map<string, { slot: GoldSlot; t: GoldM15State["trades"][number] }[]>();
+  for (const { slot, previous, next } of items) {
+    const known = new Set([...previous.positions.map(p => p.id), ...previous.trades.map(t => t.id)]);
+    for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) opens.set(p.id, [...(opens.get(p.id) ?? []), { slot, p }]);
+    const knownTrades = new Set(previous.trades.map(t => t.id));
+    for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) closes.set(t.id, [...(closes.get(t.id) ?? []), { slot, t }]);
+  }
+  for (const [id, group] of opens) {
+    const p = group[0].p;
+    messages.push({
+      title: `📈 Position ouverte · ${p.side === 1 ? "BUY" : "SELL"} or`,
+      body: `Entrée ${px(p.entry)} · SL ${px(p.sl)} · TP ${px(p.tp)} · ${group.map(g => `${label(g.slot)} ${g.p.lots} lot`).join(" · ")} (PAPER)`,
+      tag: `open-${id}`,
+    });
+  }
+  for (const [id, group] of closes) {
+    const t = group[0].t;
+    const total = group.reduce((sum, g) => sum + g.t.pnlEUR, 0);
+    messages.push({
+      title: `${total >= 0 ? "✅" : "❌"} Position clôturée · ${exitLabels[t.reason]}`,
+      body: `${t.side === 1 ? "BUY" : "SELL"} or ${px(t.entry)} → ${px(t.exit)} · ${group.map(g => `${label(g.slot)} ${eur(g.t.pnlEUR, true)}`).join(" · ")} (PAPER)`,
+      tag: `close-${id}`,
+    });
+  }
+  if (summary) {
+    const today = parisKey(now);
+    const lines = items.map(({ slot, next }) => {
+      const trades = next.trades.filter(t => parisKey(t.exitTime) === today);
+      const pnl = trades.reduce((sum, t) => sum + t.pnlEUR, 0);
+      return `${label(slot)} ${eur(pnl, true)} (${trades.length} tr., total ${eur(next.balance - next.account.initialCapital, true)})`;
+    });
+    messages.push({ title: "📊 Résumé du jour", body: `${lines.join(" · ")} (PAPER)`, tag: `summary-${today}` });
+  }
+  return messages;
 }

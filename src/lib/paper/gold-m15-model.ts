@@ -53,8 +53,18 @@ export const GOLD_M15_CREDITS = {
   get perDay() { return this.perCycle * (this.cyclesPerDay + this.vercelDailyCycles); },
 };
 
-export const GOLD_M15_CAPITAL_OPTIONS = [20000, 45000] as const;
-export const goldCapitalSchema = z.union([z.literal(20000), z.literal(45000)]);
+export const GOLD_M15_CAPITAL_OPTIONS = [20000, 40000, 45000, 80000] as const;
+export const goldCapitalSchema = z.union([z.literal(20000), z.literal(40000), z.literal(45000), z.literal(80000)]);
+export type GoldCapital = z.infer<typeof goldCapitalSchema>;
+
+/** Comptes PAPER parallèles : mêmes signaux, capital différent. « main » = compte historique 20k. */
+export const GOLD_SLOTS = ["main", "40k", "80k"] as const;
+export type GoldSlot = typeof GOLD_SLOTS[number];
+export const goldSlotSchema = z.enum(GOLD_SLOTS);
+export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000 };
+export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k" };
+/** Blocage de perte du jour proportionnel au capital : 1,5 % (300 € sur 20 000 €, inchangé). */
+export const GOLD_DAILY_LOSS_BLOCK_PCT = 1.5;
 
 const finite = z.number().finite();
 const time = z.number().int().positive();
@@ -128,8 +138,10 @@ export type GoldSignal = z.infer<typeof goldSignalSchema>;
 export type GoldM15State = z.infer<typeof goldStateSchema>;
 
 /** Mutable, schema-checked copy of the rules, as stored with each account (Current / Previous audit). */
-export function goldRulesSnapshot(): GoldM15State["rules"] {
-  return goldRulesSchema.parse(structuredClone(GOLD_M15_RULES));
+export function goldRulesSnapshot(initialCapital: number = 20000): GoldM15State["rules"] {
+  const rules = structuredClone(GOLD_M15_RULES) as unknown as GoldM15State["rules"];
+  rules.cloudOverlay.dailyLossBlockEUR = Math.round(initialCapital * GOLD_DAILY_LOSS_BLOCK_PCT / 100);
+  return goldRulesSchema.parse(rules);
 }
 
 export function isGoldM15State(state: unknown): state is GoldM15State {
@@ -137,9 +149,9 @@ export function isGoldM15State(state: unknown): state is GoldM15State {
     && (state as { engine?: unknown }).engine === "GOLD_M15";
 }
 
-export function createGoldM15State(initialCapital: 20000 | 45000, createdAt = Date.now(), archive: GoldM15State["archive"] = null): GoldM15State {
+export function createGoldM15State(initialCapital: GoldCapital, createdAt = Date.now(), archive: GoldM15State["archive"] = null): GoldM15State {
   return {
-    version: 3, engine: "GOLD_M15", rules: goldRulesSnapshot(),
+    version: 3, engine: "GOLD_M15", rules: goldRulesSnapshot(initialCapital),
     account: { initialCapital, currency: "EUR", createdAt },
     balance: initialCapital, running: false, startedAt: null, resumedAt: null, cursor: null,
     positions: [], trades: [], signals: [], day: null,

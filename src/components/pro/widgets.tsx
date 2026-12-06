@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, Layers, Pause, Play, PieChart, Target, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
 import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
-import { GOLD_M15_CAPITAL_OPTIONS, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, GOLD_SLOTS, type GoldM15State } from "@/lib/paper/gold-m15-model";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
 import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
@@ -222,17 +222,38 @@ export function MonthCalendar() {
   </Panel>;
 }
 
+/** Choix du compte affiché (20k / 40k / 80k) avec le résultat de chacun. Mêmes signaux, capital différent. */
+export function AccountSwitcher() {
+  const { slot, setSlot, accounts } = useCloud();
+  return <div role="tablist" aria-label="Compte PAPER affiché" className="grid grid-cols-3 gap-2">
+    {GOLD_SLOTS.map(s => {
+      const a = accounts.find(item => item.slot === s);
+      const pnl = a?.configured && a.equity != null ? a.equity - a.capital : null;
+      const active = s === slot;
+      return <button key={s} role="tab" aria-selected={active} onClick={() => setSlot(s)}
+        className={`min-h-14 rounded-2xl border px-2 py-2 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
+        <span className="flex items-center justify-center gap-1.5 text-sm font-semibold text-white">
+          {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}Compte {GOLD_SLOT_LABEL[s]}
+        </span>
+        <span className={`block text-[11px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
+          {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}
+        </span>
+      </button>;
+    })}
+  </div>;
+}
+
 /** Création du compte, démarrage et pause du moteur (PAPER uniquement). */
 export function EngineControl() {
-  const { snapshot, gold, busy, createAccount, setRunning } = useCloud();
-  const [capital, setCapital] = useState<number>(GOLD_M15_CAPITAL_OPTIONS[0]);
+  const { snapshot, gold, busy, createAccount, setRunning, slot } = useCloud();
+  const [capital, setCapital] = useState<number>(20000);
   if (!snapshot) return <Panel title="Moteur PAPER" icon={Play}><p className="text-sm text-violet-100/70">Chargement du compte…</p></Panel>;
-  if (!snapshot.configured) return <Panel title="Créer le compte PAPER" icon={Wallet}>
+  if (!snapshot.configured) return <Panel title={`Créer le compte PAPER ${GOLD_SLOT_LABEL[slot]}`} icon={Wallet}>
     <p className="text-sm text-violet-100/70">Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque 0,5 %, expiration 32 bougies, 2 positions maximum. Le moteur reste arrêté après la création.</p>
     <div className="mt-4 flex flex-wrap items-center gap-3">
-      <select value={capital} onChange={e => setCapital(Number(e.target.value))} className="min-h-11 rounded-xl border border-violet-500/30 bg-black/30 px-3 text-white">
-        {GOLD_M15_CAPITAL_OPTIONS.map(v => <option key={v} value={v}>{money(v)}</option>)}
-      </select>
+      {slot === "main" ? <select value={capital} onChange={e => setCapital(Number(e.target.value))} className="min-h-11 rounded-xl border border-violet-500/30 bg-black/30 px-3 text-white">
+        {[20000, 45000].map(v => <option key={v} value={v}>{money(v)}</option>)}
+      </select> : <span className="rounded-xl border border-violet-500/30 bg-black/30 px-3 py-2.5 text-sm text-white">Capital {money(GOLD_SLOT_CAPITAL[slot])}</span>}
       <button disabled={busy} onClick={() => void createAccount(capital)} className="min-h-11 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">Créer le compte (moteur arrêté)</button>
     </div>
   </Panel>;

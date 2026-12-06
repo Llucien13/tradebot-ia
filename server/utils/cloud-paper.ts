@@ -2,11 +2,13 @@ import { createError, getHeader } from "nitro/h3";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { accountSchema, paperStateSchema, validatePaperStateIntegrity, type PaperState } from "../../src/lib/paper/model";
-import { goldRulesSchema, goldStateSchema, isGoldM15State, validateGoldM15Integrity, type GoldM15State } from "../../src/lib/paper/gold-m15-model";
+import { goldRulesSchema, goldSlotSchema, goldStateSchema, isGoldM15State, validateGoldM15Integrity, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
 import { strategySchema, type Strategy } from "../../src/lib/strategies";
 
 interface CloudPaperRowBase {
   user_id: string;
+  /** Compte parallèle : « main » (20k historique), « 40k », « 80k ». */
+  slot: GoldSlot;
   revision: number;
   running: boolean;
   updated_at: string;
@@ -45,6 +47,7 @@ function validateGoldRow(row: Partial<CloudPaperRowBase> & { state?: unknown; st
   return {
     kind: "GOLD_M15",
     user_id: row.user_id,
+    slot: goldSlotSchema.catch("main").parse(row.slot),
     revision: row.revision!,
     state: state.data as GoldM15State,
     strategy: row.strategy,
@@ -87,6 +90,7 @@ export function validateCloudPaperRow(raw: unknown, userId?: string): CloudPaper
   return {
     kind: "LEGACY",
     user_id: row.user_id,
+    slot: "main",
     revision: row.revision!,
     state: state.data,
     strategy: strategy.data,
@@ -177,10 +181,10 @@ export async function serviceRequest<T>(settings: CloudConfig, path: string, ini
   }
 }
 
-export async function getCloudPaperAccount(settings: CloudConfig, userId: string): Promise<CloudPaperRow | null> {
+export async function getCloudPaperAccount(settings: CloudConfig, userId: string, slot: GoldSlot = "main"): Promise<CloudPaperRow | null> {
   const rows = await serviceRequest<unknown>(
     settings,
-    `cloud_paper_accounts?select=user_id,revision,state,strategy,running,updated_at&user_id=eq.${encodeURIComponent(userId)}&limit=1`,
+    `cloud_paper_accounts?select=user_id,slot,revision,state,strategy,running,updated_at&user_id=eq.${encodeURIComponent(userId)}&slot=eq.${encodeURIComponent(slot)}&limit=1`,
   );
   if (!Array.isArray(rows)) throw createError({ statusCode: 502, statusMessage: "Compte Cloud PAPER invalide dans le stockage." });
   if (!rows.length) return null;
@@ -192,18 +196,19 @@ export async function createCloudPaperAccount(
   userId: string,
   state: PaperState | GoldM15State,
   strategy: Strategy | GoldM15State["rules"],
+  slot: GoldSlot = "main",
 ): Promise<void> {
   await serviceRequest(settings, "cloud_paper_accounts", {
     method: "POST",
     headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ user_id: userId, revision: 0, state, strategy, running: false }),
+    body: JSON.stringify({ user_id: userId, slot, revision: 0, state, strategy, running: false }),
   });
 }
 
 export async function listCloudPaperAccounts(settings: CloudConfig): Promise<CloudPaperRow[]> {
   const rows = await serviceRequest<unknown>(
     settings,
-    "cloud_paper_accounts?select=user_id,revision,state,strategy,running,updated_at&order=updated_at.asc&limit=200",
+    "cloud_paper_accounts?select=user_id,slot,revision,state,strategy,running,updated_at&order=updated_at.asc&limit=200",
   );
   if (!Array.isArray(rows)) throw createError({ statusCode: 502, statusMessage: "Liste des comptes Cloud PAPER invalide." });
   if (rows.length >= 200) throw createError({ statusCode: 503, statusMessage: "Limite de comptes Cloud PAPER atteinte; cycle interrompu sans omettre silencieusement de compte." });
@@ -216,10 +221,11 @@ export async function commitCloudPaperCycle(
   nextState: PaperState | GoldM15State,
   events: CloudPaperEvent[],
 ): Promise<boolean> {
-  const result = await serviceRequest<unknown>(settings, "rpc/cloud_paper_commit_cycle", {
+  const result = await serviceRequest<unknown>(settings, "rpc/cloud_paper_commit_cycle_slot", {
     method: "POST",
     body: JSON.stringify({
       p_user_id: row.user_id,
+      p_slot: row.slot,
       p_expected_revision: row.revision,
       p_state: nextState,
       p_events: events,
@@ -234,10 +240,11 @@ export async function readCloudPaperEvents(
   settings: CloudConfig,
   userId: string,
   limit = 100,
+  slot: GoldSlot = "main",
 ): Promise<CloudPaperEvent[]> {
   const rows = await serviceRequest<unknown>(
     settings,
-    `cloud_paper_events?select=event_id,event_type,occurred_at,payload&user_id=eq.${encodeURIComponent(userId)}&order=occurred_at.desc&limit=${limit}`,
+    `cloud_paper_events?select=event_id,event_type,occurred_at,payload&user_id=eq.${encodeURIComponent(userId)}&slot=eq.${encodeURIComponent(slot)}&order=occurred_at.desc&limit=${limit}`,
   );
   if (!Array.isArray(rows)) throw createError({ statusCode: 502, statusMessage: "Journal Cloud PAPER invalide." });
   return rows.map(raw => {
@@ -301,4 +308,11 @@ export async function fetchPaperFxRate(apiKey: string): Promise<{ rate: number; 
     throw createError({ statusCode: 502, statusMessage: "Taux EUR/USD absent, périmé ou invalide. Compte cloud non créé." });
   }
   return { rate: parsed.data.rate, timestamp: parsed.data.timestamp * 1000 };
+}
+
+/** Slot demandé par l'appli (paramètre « account ») ; « main » par défaut. */
+export function readSlot(value: unknown): GoldSlot {
+  const parsed = goldSlotSchema.safeParse(typeof value === "string" ? value : "main");
+  if (!parsed.success) throw createError({ statusCode: 422, statusMessage: "Compte PAPER inconnu." });
+  return parsed.data;
 }

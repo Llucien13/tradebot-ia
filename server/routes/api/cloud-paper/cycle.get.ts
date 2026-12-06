@@ -12,7 +12,7 @@ import {
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
-import { dailySummaryMessage, goldCycleMessages, isDailySummaryCycle, sendPushToUser } from "../../../utils/cloud-push";
+import { accountsCycleMessages, isDailySummaryCycle, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 
 // Called every 15 minutes by the Supabase scheduler (pg_cron) and GitHub Actions (backup),
 // and once a day by the Vercel cron.
@@ -39,22 +39,26 @@ export default defineHandler(async event => {
     } catch (error) {
       console.error("Bougies du graphique non enregistrées :", error instanceof Error ? error.message : "erreur inconnue");
     }
+    // Notifications regroupées par utilisateur : un même signal sur 20k / 40k / 80k = une seule alerte.
+    const changes = new Map<string, AccountCycle[]>();
     for (const account of gold) {
       try {
         const next = advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
         if (await commitCloudPaperCycle(settings, account, next, cloudGoldEventsForCycle(account.state, next))) {
           committed++;
-          // Notifications best-effort : une erreur d'envoi n'annule jamais le cycle.
-          const messages = goldCycleMessages(account.state, next);
-          if (isDailySummaryCycle(feed.fetchedAt)) messages.push(dailySummaryMessage(next, feed.fetchedAt));
-          notified += await sendPushToUser(settings, account.user_id, messages);
+          const list = changes.get(account.user_id) ?? [];
+          list.push({ slot: account.slot, previous: account.state, next });
+          changes.set(account.user_id, list);
         } else conflicts++;
       } catch (error) {
         errors++;
         console.error("Cycle GOLD M15 refusé :", error instanceof Error ? error.message : "erreur inconnue");
       }
     }
+    // Notifications best-effort : une erreur d'envoi n'annule jamais le cycle.
+    const summary = isDailySummaryCycle(feed.fetchedAt);
+    for (const [userId, list] of changes) notified += await sendPushToUser(settings, userId, accountsCycleMessages(list, summary, feed.fetchedAt));
   }
 
   let waitingForFreshMarketData = false;
