@@ -205,12 +205,12 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
   const closes = new Map<string, { slot: GoldSlot; t: GoldM15State["trades"][number] }[]>();
   const symbolOf = new Map<string, string>();
   for (const { slot, previous, next } of items) {
-    // Clé = marché + position : un signal de l'or et un signal EUR/USD au même instant restent séparés.
-    const sym = next.rules.symbol;
+    // Clé = stratégie + marché + position : or M15, or H1 et EUR/USD au même instant restent séparés.
+    const sym = next.rules.symbol, strat = next.rules.name;
     const known = new Set([...previous.positions.map(p => p.id), ...previous.trades.map(t => t.id)]);
-    for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) { const k = `${sym}|${p.id}`; symbolOf.set(k, sym); opens.set(k, [...(opens.get(k) ?? []), { slot, p }]); }
+    for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) { const k = `${strat}|${sym}|${p.id}`; symbolOf.set(k, sym); opens.set(k, [...(opens.get(k) ?? []), { slot, p }]); }
     const knownTrades = new Set(previous.trades.map(t => t.id));
-    for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) { const k = `${sym}|${t.id}`; symbolOf.set(k, sym); closes.set(k, [...(closes.get(k) ?? []), { slot, t }]); }
+    for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) { const k = `${strat}|${sym}|${t.id}`; symbolOf.set(k, sym); closes.set(k, [...(closes.get(k) ?? []), { slot, t }]); }
   }
   for (const [id, group] of opens) {
     const p = group[0].p;

@@ -50,7 +50,8 @@ export default defineHandler(async event => {
     // EUR/USD H4 : bougies H1 Twelve Data (1 crédit, seulement si un compte d'essai est actif) regroupées en H4 UTC ;
     // gestion des positions sur l'EUR/USD M15 déjà téléchargé pour la conversion en euros.
     let swingSeries: Map<string, (closed: typeof feed.xau) => ReturnType<typeof swingSeriesForM15>> = new Map();
-    if (swing.length) {
+    const swingIds = new Set(swing.map(account => SWING_SLOTS[account.slot]));
+    if (swingIds.has("EURUSD_H4")) {
       try {
         const cfg = SWING_CONFIGS.EURUSD_H4;
         // 4 découpages H4 (0, 1, 2, 3 h) calculés sur les mêmes bougies H1 : aucun crédit supplémentaire.
@@ -59,15 +60,20 @@ export default defineHandler(async event => {
       } catch (error) {
         errors++;
         console.error("Bougies EUR/USD H1 indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
-        swingSeries = new Map();
       }
+    }
+    if (swingIds.has("XAUUSD_DONCH_H1")) {
+      // Or · cassure Donchian H1 : bougies H1 reconstruites depuis le XAU/USD M15 déjà téléchargé (0 crédit).
+      const cfg = SWING_CONFIGS.XAUUSD_DONCH_H1;
+      const signals = swingSignalsAllOffsets(feed.xau, cfg, feed.fetchedAt);
+      swingSeries.set("XAUUSD_DONCH_H1", closed => swingSeriesForM15(closed, signals, cfg));
     }
     for (const account of [...gold, ...swing]) {
       try {
         const swingId = SWING_SLOTS[account.slot];
         if (swingId && !swingSeries.has(swingId)) continue; // pas de bougies longues : on retente au cycle suivant
         const next = swingId
-          ? advanceGoldM15(account.state, { ...feed, xau: feed.eurusd }, { signals: swingSeries.get(swingId) })
+          ? advanceGoldM15(account.state, swingId === "EURUSD_H4" ? { ...feed, xau: feed.eurusd } : feed, { signals: swingSeries.get(swingId) })
           : advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
         // Règles FTMO (simulation) : limite de perte dépassée = challenge échoué, moteur mis en pause

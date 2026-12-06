@@ -227,7 +227,7 @@ export function MonthCalendar() {
 /** Choix du compte affiché : 20k / 40k / 80k, à 0,5 % (référence) ou 0,75 % de risque. Mêmes signaux. */
 export function AccountSwitcher() {
   const { slot, setSlot, accounts } = useCloud();
-  const rows: [string, ViewSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]], ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]]];
+  const rows: [string, ViewSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["Or · cassure H1", ["xau-h1", "xau-h1-40k", "xau-h1-80k"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]], ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]]];
   return <div role="tablist" aria-label="Compte PAPER affiché" className="space-y-1.5">
     {rows.map(([caption, slots]) => <div key={caption} className="grid grid-cols-[4.5rem_repeat(3,minmax(0,1fr))] items-center gap-1.5">
       <span className="text-[10px] font-medium leading-tight text-violet-200/60">{caption}</span>
@@ -260,7 +260,7 @@ export function EngineControl() {
   const slot = viewSlot;
   if (!snapshot) return <Panel title="Moteur PAPER" icon={Play}><p className="text-sm text-violet-100/70">Chargement du compte…</p></Panel>;
   if (!snapshot.configured) return <Panel title={`Créer le compte PAPER ${GOLD_SLOT_LABEL[slot]}`} icon={Wallet}>
-    <p className="text-sm text-violet-100/70">{slot.startsWith("eurusd-h4") ? "Compte d’essai EUR/USD : repli dans la tendance H4, stop 2,5 × ATR14 H4, objectif 3R, risque 0,5 % par trade, 2 positions maximum." : `Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque ${String(GOLD_SLOT_RISK[slot]).replace(".", ",")} % par trade, expiration 32 bougies, 2 positions maximum.`} Le moteur reste arrêté après la création.</p>
+    <p className="text-sm text-violet-100/70">{slot.startsWith("xau-h1") ? "Compte d’essai or : cassure Donchian H1 (20 bougies) dans le sens de l’EMA 200, stop 1,5 × ATR14 H1, objectif 4R, risque 0,5 % par trade, 2 positions maximum." : slot.startsWith("eurusd-h4") ? "Compte d’essai EUR/USD : repli dans la tendance H4, stop 2,5 × ATR14 H4, objectif 3R, risque 0,5 % par trade, 2 positions maximum." : `Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque ${String(GOLD_SLOT_RISK[slot]).replace(".", ",")} % par trade, expiration 32 bougies, 2 positions maximum.`} Le moteur reste arrêté après la création.</p>
     <div className="mt-4 flex flex-wrap items-center gap-3">
       {slot === "main" ? <select value={capital} onChange={e => setCapital(Number(e.target.value))} className="min-h-11 rounded-xl border border-violet-500/30 bg-black/30 px-3 text-white">
         {[20000, 45000].map(v => <option key={v} value={v}>{money(v)}</option>)}

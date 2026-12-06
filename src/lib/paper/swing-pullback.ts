@@ -9,11 +9,15 @@ import { createGoldM15State, type GoldCapital, type GoldM15State } from "./gold-
  * Les positions sont ensuite gérées par le moteur GOLD M15 éprouvé (SL/TP intrabougie M15, week-end, FTMO).
  * PAPER uniquement, LIVE OFF.
  */
-export type SwingId = "EURUSD_H4";
+export type SwingId = "EURUSD_H4" | "XAUUSD_DONCH_H1";
 export interface SwingConfig {
   id: SwingId;
+  /** pullback = repli dans la tendance (EMA20/50/200) ; donchian = cassure du canal de N bougies dans le sens de l'EMA200. */
+  kind: "pullback" | "donchian";
   label: string;
-  symbol: "EUR/USD";
+  symbol: "EUR/USD" | "XAU/USD";
+  /** Cassure Donchian : nombre de bougies du canal (plus haut / plus bas des N bougies précédentes). */
+  channelBars?: number;
   /** Bougies longues reconstruites depuis le H1 Twelve Data (découpage UTC 00/04/08/12/16/20 h décalé de chaque offset). */
   periodMs: number;
   /** Découpages combinés (décision du 06/12/2026) : bougies H4 commençant à 0, 1, 2 et 3 h après la grille UTC. */
@@ -32,9 +36,17 @@ const H4 = 4 * 3600_000, M15 = 15 * 60_000;
 // L'argent (D1) n'est pas proposé : XAG/USD n'est pas disponible dans l'offre gratuite Twelve Data (vérifié le 06/12/2026).
 export const SWING_CONFIGS: Record<SwingId, SwingConfig> = {
   EURUSD_H4: {
-    id: "EURUSD_H4", label: "EUR/USD · repli dans la tendance H4", symbol: "EUR/USD", periodMs: H4, offsetsMs: [0, 3600_000, 7200_000, 10800_000],
+    id: "EURUSD_H4", kind: "pullback", label: "EUR/USD · repli dans la tendance H4", symbol: "EUR/USD", periodMs: H4, offsetsMs: [0, 3600_000, 7200_000, 10800_000],
     atrMultiplier: 2.5, takeProfitR: 3, expiryBars: 20 * 16,
     contractSize: 100_000, spreadUSD: 0.00002, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 3,
+  },
+  // Or · cassure Donchian H1 (comptes PAPER d'essai décidés le 06/12/2026 après grille 2024–2026 sur l'export FTMO) :
+  // clôture H1 au-delà du plus haut / plus bas des 20 bougies H1 précédentes, dans le sens de l'EMA200 H1,
+  // stop 1,5 × ATR14 H1, objectif 4R, expiration 30 h. Bougies H1 reconstruites depuis le XAU/USD M15 déjà téléchargé.
+  XAUUSD_DONCH_H1: {
+    id: "XAUUSD_DONCH_H1", kind: "donchian", label: "Or · cassure Donchian H1", symbol: "XAU/USD", periodMs: 3600_000, offsetsMs: [0],
+    channelBars: 20, atrMultiplier: 1.5, takeProfitR: 4, expiryBars: 30 * 4,
+    contractSize: 100, spreadUSD: 0.30, slippageUSDPerSide: 0.05, commissionUSDPerLotPerSide: 3,
   },
 };
 
@@ -82,9 +94,28 @@ export function swingPullbackSignals(htf: GoldCandle[], cfg: SwingConfig, fetche
   return out;
 }
 
+/** Cassure Donchian sur les bougies longues CLÔTURÉES : clôture au-delà du canal des N bougies précédentes, filtre EMA200. */
+export function donchianSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[] {
+  const closed = htf.filter(b => b.time + cfg.periodMs <= fetchedAt);
+  const n = cfg.channelBars ?? 20;
+  if (closed.length < 220) return [];
+  const c = closed.map(b => b.close), e200 = ema(c, 200), a = atr14(closed);
+  const out: SwingSignal[] = [];
+  for (let j = Math.max(n, 200); j < closed.length; j++) {
+    let hh = -Infinity, ll = Infinity;
+    for (let k = j - n; k < j; k++) { hh = Math.max(hh, closed[k].high); ll = Math.min(ll, closed[k].low); }
+    const b = closed[j];
+    const side: 0 | 1 | -1 = b.close > hh && b.close > e200[j] ? 1 : b.close < ll && b.close < e200[j] ? -1 : 0;
+    const dist = cfg.atrMultiplier * a[j];
+    if (side && Number.isFinite(dist) && dist > 0) out.push({ time: b.time, side, dist });
+  }
+  return out;
+}
+
 /** Signaux de chaque découpage, dans l'ordre des offsets (le premier découpage a priorité sur une même bougie M15). */
 export function swingSignalsAllOffsets(lower: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[][] {
-  return cfg.offsetsMs.map(off => swingPullbackSignals(aggregateToPeriod(lower, cfg.periodMs, off), cfg, fetchedAt));
+  const fn = cfg.kind === "donchian" ? donchianSignals : swingPullbackSignals;
+  return cfg.offsetsMs.map(off => fn(aggregateToPeriod(lower, cfg.periodMs, off), cfg, fetchedAt));
 }
 
 /** Place chaque signal sur la première bougie M15 qui suit la clôture longue (≤ 6 h), au format du moteur. */

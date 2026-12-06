@@ -4,7 +4,7 @@ import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
 import { EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
-import { isSwingSlot } from "@/lib/paper/gold-m15-model";
+import { isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
@@ -19,7 +19,7 @@ export function ProHome() {
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
-      {isSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
+      {isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
       <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
@@ -34,7 +34,7 @@ export function ProManual() {
 export function ProTrading() {
   const { slot } = useCloud();
   return <>
-    {isSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
+    {isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
   </>;
 }
@@ -96,7 +96,17 @@ export function ProStrategy() {
   const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
   const swing = isSwingSlot(slot);
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-    {swing ? <Panel title="EUR/USD · repli dans la tendance H4" icon={Target}>
+    {isGoldH1Slot(slot) ? <Panel title="Or · cassure Donchian H1 (essai)" icon={Target}>
+      <Row label="Signal" value="clôture H1 au-delà du plus haut / plus bas des 20 bougies H1 précédentes" />
+      <Row label="Tendance" value="dans le sens de l’EMA 200 H1" />
+      <Row label="Entrée" value="ouverture M15 qui suit la clôture H1" />
+      <Row label="Stop-loss" value="1,5 × ATR14 H1" />
+      <Row label="Take-profit" value={`${r.takeProfitR} R`} />
+      <Row label="Expiration" value="30 heures" />
+      <Row label="Risque par trade" value={pct(r.riskPercent)} />
+      <Row label="Coûts simulés" value={`spread ${r.spreadUSD} · slippage ${r.slippageUSDPerSide} · ${r.commissionUSDPerLotPerSide} $/lot/sens`} />
+      <p className="mt-3 text-[11px] text-violet-200/50">Compte d’essai décidé le 06/12/2026. Replay du moteur sur l’or FTMO, 20 000 € à 0,5 % : +5 914 € (2024), +9 641 € (2025), +8 981 € (2026, jusqu’au 25/11). Bougies H1 reconstruites depuis le M15 (aucun crédit Twelve Data en plus).</p>
+    </Panel> : swing ? <Panel title="EUR/USD · repli dans la tendance H4" icon={Target}>
       <Row label="Tendance" value="EMA 50 / EMA 200 sur H4, 4 découpages (bougies à 0, 1, 2 et 3 h)" />
       <Row label="Signal" value="la bougie H4 touche l’EMA 20 et clôture du bon côté" />
       <Row label="Entrée" value="ouverture M15 qui suit la clôture H4" />

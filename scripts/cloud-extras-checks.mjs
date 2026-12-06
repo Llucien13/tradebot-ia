@@ -124,6 +124,15 @@ try {
   check(dup.go[0] === 1, "When two alignments hit the same M15 bar, the first alignment keeps priority.");
   const ss = swing.createSwingState(cfgS, 20000, T);
   check(model.goldStateSchema.safeParse(ss).success && ss.rules.symbol === "EUR/USD" && ss.rules.reference.contractSize === 100000 && ss.rules.reference.takeProfitR === 3 && ss.rules.cloudOverlay.sessionsUTC[0].to === 24 && model.isSwingSlot("eurusd-h4") && model.isSwingSlot("eurusd-h4-80k") && model.GOLD_SLOT_CAPITAL["eurusd-h4-40k"] === 40000 && !model.isSwingSlot("main"), "EUR/USD trial account: valid state, EUR/USD contract, 3R target, entries at any hour.");
+  // Or · cassure Donchian H1 : canal de 20 bougies, filtre EMA200, entrée M15 suivante, compte XAU/USD 24 h.
+  const cfgD = swing.SWING_CONFIGS.XAUUSD_DONCH_H1;
+  const hb = []; for (let i = 0; i < 260; i++) { const p = 2000 + i * 0.5; hb.push({ time: T - (300 - i) * H, open: p, high: p + 1, low: p - 1, close: p }); }
+  hb[259] = { ...hb[259], close: hb[258].high + 5, high: hb[258].high + 6 };
+  const dsig = swing.donchianSignals(hb, cfgD, hb[259].time + H);
+  check(dsig.length > 0 && dsig.at(-1).time === hb[259].time && dsig.at(-1).side === 1 && Math.abs(dsig.at(-1).dist - 1.5 * 2.5) < 1, "Gold H1 Donchian: close above the 20-bar channel in an EMA200 uptrend gives a BUY with a 1.5 ATR stop.");
+  check(swing.donchianSignals(hb, cfgD, hb[259].time + H - 1).every(x => x.time !== hb[259].time), "Gold H1 Donchian ignores the H1 bar that is still open.");
+  const ds = swing.createSwingState(cfgD, 40000, T);
+  check(model.goldStateSchema.safeParse(ds).success && ds.rules.symbol === "XAU/USD" && ds.rules.reference.takeProfitR === 4 && ds.rules.reference.expiryBars === 120 && ds.rules.reference.contractSize === 100 && model.isGoldH1Slot("xau-h1-80k") && !model.isEurusdSwingSlot("xau-h1") && model.GOLD_SLOT_CAPITAL["xau-h1-40k"] === 40000, "Gold H1 trial account: valid XAU/USD state, 4R target, 30 h expiry, 20k/40k/80k slots.");
   const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };
   const mixed = push.accountsCycleMessages([
     { slot: "main", previous: base, next: opened },
