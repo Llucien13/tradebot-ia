@@ -12,7 +12,7 @@ import {
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
 import { isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
-import { aggregateToPeriod, SWING_CONFIGS, swingPullbackSignals, swingSeriesForM15 } from "../../../../src/lib/paper/swing-pullback";
+import { SWING_CONFIGS, swingSeriesForM15, swingSignalsAllOffsets } from "../../../../src/lib/paper/swing-pullback";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, isDailySummaryCycle, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
@@ -53,8 +53,8 @@ export default defineHandler(async event => {
     if (swing.length) {
       try {
         const cfg = SWING_CONFIGS.EURUSD_H4;
-        const h4 = aggregateToPeriod(await getSwingCandles("EUR/USD", "1h", getTwelveDataApiKey()), cfg.periodMs);
-        const signals = swingPullbackSignals(h4, cfg, feed.fetchedAt);
+        // 4 découpages H4 (0, 1, 2, 3 h) calculés sur les mêmes bougies H1 : aucun crédit supplémentaire.
+        const signals = swingSignalsAllOffsets(await getSwingCandles("EUR/USD", "1h", getTwelveDataApiKey()), cfg, feed.fetchedAt);
         swingSeries.set("EURUSD_H4", closed => swingSeriesForM15(closed, signals, cfg));
       } catch (error) {
         errors++;

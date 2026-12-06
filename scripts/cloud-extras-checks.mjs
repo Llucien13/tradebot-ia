@@ -118,6 +118,10 @@ try {
   const series = swing.swingSeriesForM15(m15, [sigs.at(-1)], cfgS);
   check(series.go[0] === 1 && series.go[1] === 0 && Math.abs(series.dist[0] - sigs.at(-1).dist) < 1e-6, "Signal placed on the first M15 bar after the H4 close.");
   check(swing.swingSeriesForM15([{ time: up[lastI].time + 4 * H + 7 * H, open: 1, high: 1, low: 1, close: 1 }], [sigs.at(-1)], cfgS).go[0] === 0, "No entry if the next M15 bar comes more than 6 h after the H4 close.");
+  const agg1 = swing.aggregateToPeriod(h1, cfgS.periodMs, 3600_000);
+  check(new Date(agg1[0].time).toISOString() === "2026-12-06T21:00:00.000Z" && new Date(agg1[1].time).toISOString() === "2026-12-07T01:00:00.000Z" && cfgS.offsetsMs.length === 4, "Offset H4 aggregation (bars starting 01/05/09 UTC); four alignments configured.");
+  const dup = swing.swingSeriesForM15(m15, [[{ ...sigs.at(-1), side: 1 }], [{ ...sigs.at(-1), side: -1 }]], cfgS);
+  check(dup.go[0] === 1, "When two alignments hit the same M15 bar, the first alignment keeps priority.");
   const ss = swing.createSwingState(cfgS, 20000, T);
   check(model.goldStateSchema.safeParse(ss).success && ss.rules.symbol === "EUR/USD" && ss.rules.reference.contractSize === 100000 && ss.rules.reference.takeProfitR === 3 && ss.rules.cloudOverlay.sessionsUTC[0].to === 24 && model.isSwingSlot("eurusd-h4") && !model.isSwingSlot("main"), "EUR/USD trial account: valid state, EUR/USD contract, 3R target, entries at any hour.");
   const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };

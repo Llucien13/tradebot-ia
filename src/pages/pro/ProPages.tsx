@@ -97,7 +97,7 @@ export function ProStrategy() {
   const swing = isSwingSlot(slot);
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
     {swing ? <Panel title="EUR/USD · repli dans la tendance H4" icon={Target}>
-      <Row label="Tendance" value="EMA 50 / EMA 200 sur H4 (UTC 00/04/08/12/16/20 h)" />
+      <Row label="Tendance" value="EMA 50 / EMA 200 sur H4, 4 découpages (bougies à 0, 1, 2 et 3 h)" />
       <Row label="Signal" value="la bougie H4 touche l’EMA 20 et clôture du bon côté" />
       <Row label="Entrée" value="ouverture M15 qui suit la clôture H4" />
       <Row label="Stop-loss" value="2,5 × ATR14 H4" />
@@ -105,7 +105,7 @@ export function ProStrategy() {
       <Row label="Expiration" value="20 bougies H4" />
       <Row label="Risque par trade" value={pct(r.riskPercent)} />
       <Row label="Coûts simulés" value="spread 0,2 pip · glissement 0,1 pip · 3 $/lot/sens" />
-      <p className="mt-3 text-[11px] text-violet-200/50">Compte d’essai décidé le 06/12/2026 après replay 2024–2026 (signaux identiques au test : 624 sur 624). Données Twelve Data H1 regroupées en H4.</p>
+      <p className="mt-3 text-[11px] text-violet-200/50">Compte d’essai décidé le 06/12/2026 après replay 2024–2026 (signaux identiques au test : 2 498 sur 2 498). Données Twelve Data H1 regroupées en H4.</p>
     </Panel> : <Panel title="GOLD M15 · référence figée" icon={Target}>
       <Row label="Signal" value={`Cassure ${r.breakoutBars} bougies M15`} />
       <Row label="Filtres" value={`EMA ${r.emaFast}/${r.emaSlow} · momentum M30/H4/D1`} />

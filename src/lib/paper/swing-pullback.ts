@@ -14,8 +14,10 @@ export interface SwingConfig {
   id: SwingId;
   label: string;
   symbol: "EUR/USD";
-  /** Bougies longues reconstruites depuis le H1 Twelve Data, découpage UTC 00/04/08/12/16/20 h (comme le replay). */
+  /** Bougies longues reconstruites depuis le H1 Twelve Data (découpage UTC 00/04/08/12/16/20 h décalé de chaque offset). */
   periodMs: number;
+  /** Découpages combinés (décision du 06/12/2026) : bougies H4 commençant à 0, 1, 2 et 3 h après la grille UTC. */
+  offsetsMs: number[];
   atrMultiplier: number;
   takeProfitR: number;
   /** Expiration en bougies M15 (20 bougies longues). */
@@ -30,17 +32,17 @@ const H4 = 4 * 3600_000, M15 = 15 * 60_000;
 // L'argent (D1) n'est pas proposé : XAG/USD n'est pas disponible dans l'offre gratuite Twelve Data (vérifié le 06/12/2026).
 export const SWING_CONFIGS: Record<SwingId, SwingConfig> = {
   EURUSD_H4: {
-    id: "EURUSD_H4", label: "EUR/USD · repli dans la tendance H4", symbol: "EUR/USD", periodMs: H4,
+    id: "EURUSD_H4", label: "EUR/USD · repli dans la tendance H4", symbol: "EUR/USD", periodMs: H4, offsetsMs: [0, 3600_000, 7200_000, 10800_000],
     atrMultiplier: 2.5, takeProfitR: 3, expiryBars: 20 * 16,
     contractSize: 100_000, spreadUSD: 0.00002, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 3,
   },
 };
 
-/** H1 → H4 alignées sur 00/04/08/12/16/20 h UTC (bougies partielles conservées, comme pandas.resample). */
-export function aggregateToPeriod(bars: GoldCandle[], periodMs: number): GoldCandle[] {
+/** H1 → H4 alignées sur 00/04/08/12/16/20 h UTC + décalage (bougies partielles conservées, comme pandas.resample). */
+export function aggregateToPeriod(bars: GoldCandle[], periodMs: number, offsetMs = 0): GoldCandle[] {
   const out: GoldCandle[] = [];
   for (const b of bars) {
-    const t = Math.floor(b.time / periodMs) * periodMs; const last = out[out.length - 1];
+    const t = Math.floor((b.time - offsetMs) / periodMs) * periodMs + offsetMs; const last = out[out.length - 1];
     if (last && last.time === t) { last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; }
     else out.push({ time: t, open: b.open, high: b.high, low: b.low, close: b.close });
   }
@@ -80,16 +82,24 @@ export function swingPullbackSignals(htf: GoldCandle[], cfg: SwingConfig, fetche
   return out;
 }
 
+/** Signaux de chaque découpage, dans l'ordre des offsets (le premier découpage a priorité sur une même bougie M15). */
+export function swingSignalsAllOffsets(lower: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[][] {
+  return cfg.offsetsMs.map(off => swingPullbackSignals(aggregateToPeriod(lower, cfg.periodMs, off), cfg, fetchedAt));
+}
+
 /** Place chaque signal sur la première bougie M15 qui suit la clôture longue (≤ 6 h), au format du moteur. */
-export function swingSeriesForM15(closedM15: GoldCandle[], signals: SwingSignal[], cfg: SwingConfig): GoldSignalSeries {
+export function swingSeriesForM15(closedM15: GoldCandle[], signals: SwingSignal[] | SwingSignal[][], cfg: SwingConfig): GoldSignalSeries {
   const go = new Int8Array(closedM15.length), dist = new Float32Array(closedM15.length);
-  let k = 0;
-  for (const s of signals) {
-    const close = s.time + cfg.periodMs;
-    while (k < closedM15.length && closedM15[k].time < close) k++;
-    if (k >= closedM15.length) break;
-    if (closedM15[k].time - close > 6 * 3600_000) continue;
-    go[k] = s.side; dist[k] = s.dist;
+  const groups = (signals.length && Array.isArray(signals[0]) ? signals : [signals]) as SwingSignal[][];
+  for (const group of groups) {
+    let k = 0;
+    for (const s of group) {
+      const close = s.time + cfg.periodMs;
+      while (k < closedM15.length && closedM15[k].time < close) k++;
+      if (k >= closedM15.length) break;
+      if (closedM15[k].time - close > 6 * 3600_000 || go[k] !== 0) continue;
+      go[k] = s.side; dist[k] = s.dist;
+    }
   }
   return { go, dist } as GoldSignalSeries;
 }
