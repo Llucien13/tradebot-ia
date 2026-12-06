@@ -17,6 +17,7 @@ const check = (condition, message) => { assert.ok(condition, message); assertion
 try {
   process.env.CRON_SECRET = "test-secret-for-vapid-derivation";
   delete process.env.VAPID_PRIVATE_KEY;
+  const swing = await vite.ssrLoadModule("/src/lib/paper/swing-pullback.ts");
   const [push, extras, model, manual] = await Promise.all([
     vite.ssrLoadModule("/server/utils/cloud-push.ts"),
     vite.ssrLoadModule("/src/components/pro/extras.tsx"),
@@ -101,6 +102,30 @@ try {
   const r75 = model.createGoldM15State(40000, T, null, 0.75);
   check(r75.rules.reference.riskPercent === 0.75 && r75.rules.cloudOverlay.maxOpenRiskPercent === 1.5 && r75.rules.cloudOverlay.dailyLossBlockEUR === 900 && model.goldStateSchema.safeParse(r75).success, "0.75 % account: 1.5 % open risk, daily block 3 losses (900 € on 40k), valid state.");
   check(model.GOLD_SLOT_RISK["20k-075"] === 0.75 && model.GOLD_SLOT_RISK.main === 0.5 && model.GOLD_SLOT_CAPITAL["80k-075"] === 80000 && s20.rules.cloudOverlay.maxOpenRiskPercent === 1, "Slots map capital and risk; 0.5 % accounts unchanged (1 % open risk, 300 € block).");
+
+  // Compte d'essai EUR/USD « repli dans la tendance » H4.
+  const H = 3600_000, cfgS = swing.SWING_CONFIGS.EURUSD_H4;
+  const h1 = Array.from({ length: 12 }, (_, i) => ({ time: Date.parse("2026-12-07T00:00:00Z") + i * H, open: 1 + i, high: 2 + i, low: 0.5 + i, close: 1.5 + i }));
+  const agg = swing.aggregateToPeriod(h1, cfgS.periodMs);
+  check(agg.length === 3 && new Date(agg[1].time).toISOString() === "2026-12-07T04:00:00.000Z" && agg[0].open === 1 && agg[0].close === 4.5 && agg[0].high === 5 && agg[0].low === 0.5, "H1 → H4 aggregation aligned on 00/04/08 UTC (open, high, low, close).");
+  // Tendance haussière puis repli sur l'EMA20 : un BUY attendu sur la dernière bougie.
+  const up = Array.from({ length: 260 }, (_, i) => { const c = 1 + i * 0.001; return { time: Date.parse("2026-01-01T00:00:00Z") + i * 4 * H, open: c - 0.0005, high: c + 0.0005, low: c - 0.001, close: c }; });
+  const lastI = up.length - 1; up[lastI] = { ...up[lastI], low: up[lastI].close - 0.02 };
+  const sigs = swing.swingPullbackSignals(up, cfgS, up[lastI].time + 4 * H);
+  check(sigs.length >= 1 && sigs.at(-1).time === up[lastI].time && sigs.at(-1).side === 1 && sigs.at(-1).dist > 0, "Pullback to EMA20 in an EMA50 > EMA200 uptrend gives a BUY with a positive stop distance.");
+  check(swing.swingPullbackSignals(up, cfgS, up[lastI].time + 4 * H - 1).every(x => x.time !== up[lastI].time), "An H4 bar is used only once it is closed.");
+  const m15 = [up[lastI].time + 4 * H, up[lastI].time + 4 * H + 900_000].map(t => ({ time: t, open: 1, high: 1, low: 1, close: 1 }));
+  const series = swing.swingSeriesForM15(m15, [sigs.at(-1)], cfgS);
+  check(series.go[0] === 1 && series.go[1] === 0 && Math.abs(series.dist[0] - sigs.at(-1).dist) < 1e-6, "Signal placed on the first M15 bar after the H4 close.");
+  check(swing.swingSeriesForM15([{ time: up[lastI].time + 4 * H + 7 * H, open: 1, high: 1, low: 1, close: 1 }], [sigs.at(-1)], cfgS).go[0] === 0, "No entry if the next M15 bar comes more than 6 h after the H4 close.");
+  const ss = swing.createSwingState(cfgS, 20000, T);
+  check(model.goldStateSchema.safeParse(ss).success && ss.rules.symbol === "EUR/USD" && ss.rules.reference.contractSize === 100000 && ss.rules.reference.takeProfitR === 3 && ss.rules.cloudOverlay.sessionsUTC[0].to === 24 && model.isSwingSlot("eurusd-h4") && !model.isSwingSlot("main"), "EUR/USD trial account: valid state, EUR/USD contract, 3R target, entries at any hour.");
+  const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };
+  const mixed = push.accountsCycleMessages([
+    { slot: "main", previous: base, next: opened },
+    { slot: "eurusd-h4", previous: ss, next: { ...ss, positions: [eurPos] } },
+  ], false, T);
+  check(mixed.length === 2 && mixed.some(m => m.title.includes("BUY or")) && mixed.some(m => m.title.includes("EUR/USD") && m.body.includes("1,08321")), "Gold and EUR/USD entries at the same instant stay separate notifications, EUR/USD priced with 5 decimals.");
 
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {

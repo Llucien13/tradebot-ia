@@ -190,3 +190,18 @@ export function ExportPanel() {
     {gold?.trades.length ? <p className="mt-2 text-[11px] text-violet-200/50">Dernier trade : {dateTime(gold.trades[gold.trades.length - 1].exitTime)} · {price(gold.trades[gold.trades.length - 1].exit)}</p> : null}
   </Panel>;
 }
+
+/* ───────────── Compte d'essai EUR/USD H4 ───────────── */
+
+/** Remplace le graphique de l'or quand le compte d'essai EUR/USD est affiché. */
+export function SwingTrialPanel({ compact = false }: { compact?: boolean }) {
+  const { gold } = useCloud();
+  const last = gold?.lastPrice;
+  return <Panel title="EUR/USD · repli dans la tendance H4 (essai)" icon={LineChart}>
+    <div className="space-y-2 text-sm text-violet-100/80">
+      <p>Quand la tendance H4 est installée (moyenne 50 au-dessus ou en dessous de la moyenne 200), le bot attend que le prix revienne toucher la moyenne 20, puis entre dans le sens de la tendance. Stop 2,5 × ATR14 H4, objectif 3R, sortie après 20 bougies H4 au plus.</p>
+      {!compact && <p className="text-xs text-violet-200/60">Replay du moteur sur l’EUR/USD FTMO, 20 000 € à 0,5 % : +598 € (2024), +1 166 € (2025), +1 005 € (2026, jusqu’au 25/11). Stratégie lente : environ 2 trades par semaine.</p>}
+      <p className="text-xs text-violet-200/60">Dernier prix EUR/USD : <b className="text-white">{last ? price(last.price) : "N/A"}</b>{last ? ` · ${dateTime(last.time)}` : ""}. Graphique non affiché pour rester dans le quota gratuit Twelve Data.</p>
+    </div>
+  </Panel>;
+}

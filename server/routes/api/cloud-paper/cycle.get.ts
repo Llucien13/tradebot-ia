@@ -10,7 +10,9 @@ import {
   type LegacyCloudPaperRow,
 } from "../../../utils/cloud-paper";
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
-import { getGoldM15Feed, getPaperMarketFeed, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
+import { getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
+import { isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { aggregateToPeriod, SWING_CONFIGS, swingPullbackSignals, swingSeriesForM15 } from "../../../../src/lib/paper/swing-pullback";
 import { saveGoldMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, isDailySummaryCycle, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
@@ -25,8 +27,11 @@ export default defineHandler(async event => {
   const legacy = accounts.filter((account): account is LegacyCloudPaperRow =>
     account.kind === "LEGACY" && (account.running || account.state.position !== null || account.state.pending !== null));
   const goldConfigured = accounts.some(account => account.kind === "GOLD_M15");
-  const gold = accounts.filter((account): account is GoldCloudPaperRow =>
+  const active = accounts.filter((account): account is GoldCloudPaperRow =>
     account.kind === "GOLD_M15" && (account.running || account.state.positions.length > 0));
+  // Comptes GOLD M15 et comptes d'essai « repli dans la tendance » (même moteur de gestion, signaux différents).
+  const gold = active.filter(account => !isSwingSlot(account.slot));
+  const swing = active.filter(account => isSwingSlot(account.slot));
   if (!legacy.length && !goldConfigured) return { processed: 0, message: "Aucun compte Cloud PAPER actif." };
 
   let committed = 0, conflicts = 0, errors = 0, barsProcessed = 0, marketBars = 0, notified = 0;
@@ -42,9 +47,28 @@ export default defineHandler(async event => {
     }
     // Notifications regroupées par utilisateur : un même signal sur 20k / 40k / 80k = une seule alerte.
     const changes = new Map<string, AccountCycle[]>();
-    for (const account of gold) {
+    // EUR/USD H4 : bougies H1 Twelve Data (1 crédit, seulement si un compte d'essai est actif) regroupées en H4 UTC ;
+    // gestion des positions sur l'EUR/USD M15 déjà téléchargé pour la conversion en euros.
+    let swingSeries: Map<string, (closed: typeof feed.xau) => ReturnType<typeof swingSeriesForM15>> = new Map();
+    if (swing.length) {
       try {
-        const next = advanceGoldM15(account.state, feed);
+        const cfg = SWING_CONFIGS.EURUSD_H4;
+        const h4 = aggregateToPeriod(await getSwingCandles("EUR/USD", "1h", getTwelveDataApiKey()), cfg.periodMs);
+        const signals = swingPullbackSignals(h4, cfg, feed.fetchedAt);
+        swingSeries.set("EURUSD_H4", closed => swingSeriesForM15(closed, signals, cfg));
+      } catch (error) {
+        errors++;
+        console.error("Bougies EUR/USD H1 indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
+        swingSeries = new Map();
+      }
+    }
+    for (const account of [...gold, ...swing]) {
+      try {
+        const swingId = SWING_SLOTS[account.slot];
+        if (swingId && !swingSeries.has(swingId)) continue; // pas de bougies longues : on retente au cycle suivant
+        const next = swingId
+          ? advanceGoldM15(account.state, { ...feed, xau: feed.eurusd }, { signals: swingSeries.get(swingId) })
+          : advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
         // Règles FTMO (simulation) : limite de perte dépassée = challenge échoué, moteur mis en pause
         // (les positions ouvertes restent gérées jusqu'à leur sortie). Objectif atteint = simple notification.
@@ -87,8 +111,9 @@ export default defineHandler(async event => {
   }
 
   return {
-    processed: legacy.length + gold.length,
+    processed: legacy.length + gold.length + swing.length,
     gold: gold.length,
+    swing: swing.length,
     legacy: legacy.length,
     committed,
     conflicts,

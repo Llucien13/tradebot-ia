@@ -61,14 +61,17 @@ export type GoldCapital = z.infer<typeof goldCapitalSchema>;
  * Comptes PAPER parallèles : mêmes signaux, capital et risque différents. « main » = compte historique 20k à 0,5 %.
  * Les comptes « -075 » risquent 0,75 % par trade (test comparatif du 06/12/2026).
  */
-export const GOLD_SLOTS = ["main", "40k", "80k", "20k-075", "40k-075", "80k-075"] as const;
+export const GOLD_SLOTS = ["main", "40k", "80k", "20k-075", "40k-075", "80k-075", "eurusd-h4"] as const;
 export type GoldSlot = typeof GOLD_SLOTS[number];
 export const goldSlotSchema = z.enum(GOLD_SLOTS);
-export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000, "20k-075": 20000, "40k-075": 40000, "80k-075": 80000 };
-export const GOLD_SLOT_RISK: Record<GoldSlot, number> = { main: 0.5, "40k": 0.5, "80k": 0.5, "20k-075": 0.75, "40k-075": 0.75, "80k-075": 0.75 };
-export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k · 0,75 %", "40k-075": "40k · 0,75 %", "80k-075": "80k · 0,75 %" };
+export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000, "20k-075": 20000, "40k-075": 40000, "80k-075": 80000, "eurusd-h4": 20000 };
+export const GOLD_SLOT_RISK: Record<GoldSlot, number> = { main: 0.5, "40k": 0.5, "80k": 0.5, "20k-075": 0.75, "40k-075": 0.75, "80k-075": 0.75, "eurusd-h4": 0.5 };
+export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k · 0,75 %", "40k-075": "40k · 0,75 %", "80k-075": "80k · 0,75 %", "eurusd-h4": "EUR/USD H4 · essai" };
 /** Libellé court (notifications). */
-export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75" };
+export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75", "eurusd-h4": "EUR/USD" };
+/** Comptes d'essai sur un autre marché (stratégie « repli dans la tendance », src/lib/paper/swing-pullback.ts). */
+export const SWING_SLOTS: Partial<Record<GoldSlot, "EURUSD_H4">> = { "eurusd-h4": "EURUSD_H4" };
+export const isSwingSlot = (slot: GoldSlot) => slot in SWING_SLOTS;
 /** Blocage de perte du jour = 3 pertes complètes : 1,5 % du capital à 0,5 % de risque (300 € sur 20 000 €, inchangé). */
 export const GOLD_DAILY_LOSS_BLOCK_PCT = 1.5;
 
@@ -80,7 +83,8 @@ const sessionSchema = z.object({ name: z.string(), from: z.number().int(), to: z
 export const goldRulesSchema = z.object({
   id: z.literal(GOLD_M15_RULES.id),
   name: z.string(),
-  symbol: z.literal("XAU/USD"),
+  /** XAU/USD (GOLD M15) ; EUR/USD pour le compte d'essai « repli dans la tendance » H4. */
+  symbol: z.enum(["XAU/USD", "EUR/USD"]),
   source: z.literal("src/ftmo/frozen.py"),
   reference: z.object({
     breakoutBars: z.literal(8), atrPeriod: z.literal(14), atrStopMultiplier: z.literal(2.5),

@@ -3,7 +3,8 @@ import { BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, Shie
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
-import { EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel } from "@/components/pro/extras";
+import { EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
+import { isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
@@ -12,13 +13,13 @@ import { dateTime, money, pct } from "@/lib/pro/metrics";
 // Pages de l'application Monitoring PRO (PC + iPhone). Données : compte PAPER Cloud GOLD M15.
 
 export function ProHome() {
-  const { snapshot } = useCloud();
+  const { snapshot, slot } = useCloud();
   return <>
     <NotificationsBanner />
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
-      <GoldChart height={340} />
+      {isSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
       <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
@@ -31,8 +32,9 @@ export function ProManual() {
 }
 
 export function ProTrading() {
+  const { slot } = useCloud();
   return <>
-    <GoldChart height={460} />
+    {isSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
   </>;
 }
@@ -89,11 +91,22 @@ export function ProStats() {
 }
 
 export function ProStrategy() {
-  const { gold } = useCloud();
+  const { gold, slot } = useCloud();
   const r = (gold?.rules ?? GOLD_M15_RULES).reference;
   const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
+  const swing = isSwingSlot(slot);
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-    <Panel title="GOLD M15 · référence figée" icon={Target}>
+    {swing ? <Panel title="EUR/USD · repli dans la tendance H4" icon={Target}>
+      <Row label="Tendance" value="EMA 50 / EMA 200 sur H4 (UTC 00/04/08/12/16/20 h)" />
+      <Row label="Signal" value="la bougie H4 touche l’EMA 20 et clôture du bon côté" />
+      <Row label="Entrée" value="ouverture M15 qui suit la clôture H4" />
+      <Row label="Stop-loss" value="2,5 × ATR14 H4" />
+      <Row label="Take-profit" value={`${r.takeProfitR} R`} />
+      <Row label="Expiration" value="20 bougies H4" />
+      <Row label="Risque par trade" value={pct(r.riskPercent)} />
+      <Row label="Coûts simulés" value="spread 0,2 pip · glissement 0,1 pip · 3 $/lot/sens" />
+      <p className="mt-3 text-[11px] text-violet-200/50">Compte d’essai décidé le 06/12/2026 après replay 2024–2026 (signaux identiques au test : 624 sur 624). Données Twelve Data H1 regroupées en H4.</p>
+    </Panel> : <Panel title="GOLD M15 · référence figée" icon={Target}>
       <Row label="Signal" value={`Cassure ${r.breakoutBars} bougies M15`} />
       <Row label="Filtres" value={`EMA ${r.emaFast}/${r.emaSlow} · momentum M30/H4/D1`} />
       <Row label="Stop-loss" value={`${r.atrStopMultiplier} × ATR${r.atrPeriod}`} />
@@ -102,12 +115,12 @@ export function ProStrategy() {
       <Row label="Risque par trade" value={pct(r.riskPercent)} />
       <Row label="Coûts simulés" value={`spread ${r.spreadUSD} · slippage ${r.slippageUSDPerSide} · ${r.commissionUSDPerLotPerSide} $/lot/sens`} />
       <p className="mt-3 text-[11px] text-violet-200/50">Signaux identiques à src/ftmo/frozen.py (test de parité). Modification impossible depuis l’application.</p>
-    </Panel>
+    </Panel>}
     <Panel title="Règles du compte PAPER" icon={ShieldCheck}>
       <Row label="Positions simultanées" value={`${o.maxPositions} maximum`} />
       <Row label="Risque ouvert total" value={`≤ ${pct(o.maxOpenRiskPercent)}`} />
       <Row label="Perte du jour" value={`${money(o.dailyLossBlockEUR)} → nouvelles entrées bloquées`} />
-      <Row label="Sessions" value="Londres / New York (07:00–22:00 UTC)" />
+      <Row label="Sessions" value={swing ? "toute heure (hors week-end)" : "Londres / New York (07:00–22:00 UTC)"} />
       <Row label="Vendredi" value={`aucune entrée après ${o.fridayLastEntryHourUTC}:00 UTC, clôture 20:45 UTC`} />
       <Row label="Filtre actualités" value={o.newsFilter === "NFP_CPI_FOMC_30MIN" ? "NFP, CPI, Fed : pas d’entrée ±30 min" : "Non actif sur ce compte"} />
       <Row label="LIVE" value="OFF · aucun ordre réel" />

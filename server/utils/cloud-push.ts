@@ -104,7 +104,8 @@ export async function sendPushToUser(settings: Settings, userId: string, message
 
 const eur = (value: number, sign = false) =>
   `${sign && value > 0 ? "+" : ""}${value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
-const px = (value: number) => value.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const px = (value: number, symbol?: string) => value.toLocaleString("fr-FR", symbol === "EUR/USD" ? { minimumFractionDigits: 5, maximumFractionDigits: 5 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const marketName = (symbol?: string) => symbol === "EUR/USD" ? "EUR/USD" : "or";
 
 /** Notifications des positions ouvertes / clôturées pendant ce cycle. */
 export function goldCycleMessages(previous: GoldM15State, next: GoldM15State): PushMessage[] {
@@ -202,17 +203,20 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
   const messages: PushMessage[] = [];
   const opens = new Map<string, { slot: GoldSlot; p: GoldM15State["positions"][number] }[]>();
   const closes = new Map<string, { slot: GoldSlot; t: GoldM15State["trades"][number] }[]>();
+  const symbolOf = new Map<string, string>();
   for (const { slot, previous, next } of items) {
+    // Clé = marché + position : un signal de l'or et un signal EUR/USD au même instant restent séparés.
+    const sym = next.rules.symbol;
     const known = new Set([...previous.positions.map(p => p.id), ...previous.trades.map(t => t.id)]);
-    for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) opens.set(p.id, [...(opens.get(p.id) ?? []), { slot, p }]);
+    for (const p of [...next.positions, ...next.trades].filter(item => !known.has(item.id))) { const k = `${sym}|${p.id}`; symbolOf.set(k, sym); opens.set(k, [...(opens.get(k) ?? []), { slot, p }]); }
     const knownTrades = new Set(previous.trades.map(t => t.id));
-    for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) closes.set(t.id, [...(closes.get(t.id) ?? []), { slot, t }]);
+    for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) { const k = `${sym}|${t.id}`; symbolOf.set(k, sym); closes.set(k, [...(closes.get(k) ?? []), { slot, t }]); }
   }
   for (const [id, group] of opens) {
     const p = group[0].p;
     messages.push({
-      title: `📈 Position ouverte · ${p.side === 1 ? "BUY" : "SELL"} or`,
-      body: `Entrée ${px(p.entry)} · SL ${px(p.sl)} · TP ${px(p.tp)} · ${group.map(g => `${label(g.slot)} ${g.p.lots} lot`).join(" · ")} (PAPER)`,
+      title: `📈 Position ouverte · ${p.side === 1 ? "BUY" : "SELL"} ${marketName(symbolOf.get(id))}`,
+      body: `Entrée ${px(p.entry, symbolOf.get(id))} · SL ${px(p.sl, symbolOf.get(id))} · TP ${px(p.tp, symbolOf.get(id))} · ${group.map(g => `${label(g.slot)} ${g.p.lots} lot`).join(" · ")} (PAPER)`,
       tag: `open-${id}`,
     });
   }
@@ -221,7 +225,7 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
     const total = group.reduce((sum, g) => sum + g.t.pnlEUR, 0);
     messages.push({
       title: `${total >= 0 ? "✅" : "❌"} Position clôturée · ${exitLabels[t.reason]}`,
-      body: `${t.side === 1 ? "BUY" : "SELL"} or ${px(t.entry)} → ${px(t.exit)} · ${group.map(g => `${label(g.slot)} ${eur(g.t.pnlEUR, true)}`).join(" · ")} (PAPER)`,
+      body: `${t.side === 1 ? "BUY" : "SELL"} ${marketName(symbolOf.get(id))} ${px(t.entry, symbolOf.get(id))} → ${px(t.exit, symbolOf.get(id))} · ${group.map(g => `${label(g.slot)} ${eur(g.t.pnlEUR, true)}`).join(" · ")} (PAPER)`,
       tag: `close-${id}`,
     });
   }

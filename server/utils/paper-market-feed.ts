@@ -4,9 +4,9 @@ import type { PaperCandle, PaperFeed, PaperTimeframe } from "../../src/lib/paper
 import type { GoldM15Feed } from "../../src/lib/paper/gold-m15-engine";
 
 const responseSchema = z.object({
-  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD"]), interval: z.enum(["15min", "1h", "4h"]) }),
+  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD", "XAG/USD"]), interval: z.enum(["15min", "1h", "4h", "1day"]) }),
   values: z.array(z.object({
-    datetime: z.string().regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/),
+    datetime: z.string().regex(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/),
     open: z.coerce.number().finite().positive(),
     high: z.coerce.number().finite().positive(),
     low: z.coerce.number().finite().positive(),
@@ -22,8 +22,8 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
   return loadSeries("XAU/USD", timeframe, 2000, apiKey);
 }
 
-type TwelveSymbol = "XAU/USD" | "EUR/USD";
-type TwelveInterval = "15min" | "1h" | "4h";
+type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD";
+type TwelveInterval = "15min" | "1h" | "4h" | "1day";
 
 // One Twelve Data credit per call, whatever the outputsize.
 async function loadSeries(symbol: TwelveSymbol, timeframe: TwelveInterval, outputsize: number, apiKey: string): Promise<PaperCandle[]> {
@@ -70,7 +70,7 @@ async function loadSeries(symbol: TwelveSymbol, timeframe: TwelveInterval, outpu
   }
 
   const candles = parsed.data.values.map(candle => ({
-    time: Date.parse(`${candle.datetime.replace(" ", "T")}Z`),
+    time: Date.parse(candle.datetime.length === 10 ? `${candle.datetime}T00:00:00Z` : `${candle.datetime.replace(" ", "T")}Z`),
     open: candle.open,
     high: candle.high,
     low: candle.low,
@@ -134,6 +134,15 @@ export async function getGoldM15Feed(apiKey: string): Promise<GoldM15Feed> {
     })
     .finally(() => { goldPending = null; });
   return goldPending;
+}
+
+/**
+ * Compte d'essai « repli dans la tendance » EUR/USD H4 : bougies H1 regroupées en H4 UTC côté serveur
+ * (Twelve Data découpe ses H4 sur d'autres horaires). 1 crédit par cycle, seulement si le compte est actif.
+ */
+export async function getSwingCandles(symbol: "EUR/USD", interval: "1h", apiKey: string) {
+  // 5 000 bougies H1 ≈ 208 jours ≈ 1 250 bougies H4 : assez pour l'EMA200 H4.
+  return loadSeries(symbol, interval, 5000, apiKey);
 }
 
 export function getTwelveDataApiKey(runtimeKey = ""): string {
