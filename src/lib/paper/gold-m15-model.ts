@@ -71,7 +71,7 @@ export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "
 export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75", "eurusd-h4": "EUR 20k", "eurusd-h4-40k": "EUR 40k", "eurusd-h4-80k": "EUR 80k" };
 /** Comptes d'essai sur un autre marché (stratégie « repli dans la tendance », src/lib/paper/swing-pullback.ts). */
 export const SWING_SLOTS: Partial<Record<GoldSlot, "EURUSD_H4">> = { "eurusd-h4": "EURUSD_H4", "eurusd-h4-40k": "EURUSD_H4", "eurusd-h4-80k": "EURUSD_H4" };
-export const isSwingSlot = (slot: GoldSlot) => slot in SWING_SLOTS;
+export const isSwingSlot = (slot: string): slot is GoldSlot => slot in SWING_SLOTS;
 /** Blocage de perte du jour = 3 pertes complètes : 1,5 % du capital à 0,5 % de risque (300 € sur 20 000 €, inchangé). */
 export const GOLD_DAILY_LOSS_BLOCK_PCT = 1.5;
 

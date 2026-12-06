@@ -4,6 +4,7 @@ import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
 import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
 import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, GOLD_SLOT_RISK, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
 import { ftmoChallenge } from "@/lib/pro/ftmo";
+import { COMBO_LABEL, COMBO_SLOTS, comboSummary, isComboSlot, type ViewSlot } from "@/lib/pro/combo";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
 import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
@@ -226,18 +227,18 @@ export function MonthCalendar() {
 /** Choix du compte affiché : 20k / 40k / 80k, à 0,5 % (référence) ou 0,75 % de risque. Mêmes signaux. */
 export function AccountSwitcher() {
   const { slot, setSlot, accounts } = useCloud();
-  const rows: [string, GoldSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]]];
+  const rows: [string, ViewSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]], ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]]];
   return <div role="tablist" aria-label="Compte PAPER affiché" className="space-y-1.5">
     {rows.map(([caption, slots]) => <div key={caption} className="grid grid-cols-[4.5rem_repeat(3,minmax(0,1fr))] items-center gap-1.5">
       <span className="text-[10px] font-medium leading-tight text-violet-200/60">{caption}</span>
       {slots.map(s => {
-        const a = accounts.find(item => item.slot === s);
+        const a = isComboSlot(s) ? comboSummary(s, accounts) : accounts.find(item => item.slot === s);
         const pnl = a?.configured && a.equity != null ? a.equity - a.capital : null;
         const active = s === slot;
-        return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
+        return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${isComboSlot(s) ? COMBO_LABEL[s] : GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
           className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
           <span className="flex items-center justify-center gap-1 text-[13px] font-semibold text-white">
-            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[s] / 1000}k`}
+            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
           </span>
           <span className={`block text-[10px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
             {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}
@@ -250,8 +251,13 @@ export function AccountSwitcher() {
 
 /** Création du compte, démarrage et pause du moteur (PAPER uniquement). */
 export function EngineControl() {
-  const { snapshot, gold, busy, createAccount, setRunning, slot } = useCloud();
+  const { snapshot, gold, busy, createAccount, setRunning, slot: viewSlot } = useCloud();
   const [capital, setCapital] = useState<number>(20000);
+  if (isComboSlot(viewSlot)) return <Panel title={COMBO_LABEL[viewSlot]} icon={Wallet}>
+    <p className="text-sm text-violet-100/70">Compte combiné : il additionne en temps réel le compte or {GOLD_SLOT_LABEL[COMBO_SLOTS[viewSlot][0]]} (0,5 %) et le compte EUR/USD H4 de même taille, comme un seul capital. Création, démarrage et pause se font sur chacun des deux comptes.</p>
+    <p className="mt-2 text-[11px] text-violet-200/50">Le suivi FTMO affiché porte sur le total ; l’arrêt automatique reste celui de chaque compte. PAPER uniquement · LIVE OFF.</p>
+  </Panel>;
+  const slot = viewSlot;
   if (!snapshot) return <Panel title="Moteur PAPER" icon={Play}><p className="text-sm text-violet-100/70">Chargement du compte…</p></Panel>;
   if (!snapshot.configured) return <Panel title={`Créer le compte PAPER ${GOLD_SLOT_LABEL[slot]}`} icon={Wallet}>
     <p className="text-sm text-violet-100/70">{slot.startsWith("eurusd-h4") ? "Compte d’essai EUR/USD : repli dans la tendance H4, stop 2,5 × ATR14 H4, objectif 3R, risque 0,5 % par trade, 2 positions maximum." : `Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque ${String(GOLD_SLOT_RISK[slot]).replace(".", ",")} % par trade, expiration 32 bougies, 2 positions maximum.`} Le moteur reste arrêté après la création.</p>

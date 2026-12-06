@@ -131,6 +131,15 @@ try {
   ], false, T);
   check(mixed.length === 2 && mixed.some(m => m.title.includes("BUY or")) && mixed.some(m => m.title.includes("EUR/USD") && m.body.includes("1,08321")), "Gold and EUR/USD entries at the same instant stay separate notifications, EUR/USD priced with 5 decimals.");
 
+  // Comptes combinés Or + EUR/USD (vue additionnée).
+  const combo = await vite.ssrLoadModule("/src/lib/pro/combo.ts");
+  const gA = { ...closed, equity: [{ time: T, equity: 20100, balance: 20000 }, { time: T + 3600_000, equity: 20213.39, balance: 20213.39 }] };
+  const eA = { ...ss, balance: 19900, trades: [{ ...trade, id: "e1", pnlEUR: -100, exitTime: T + 1800_000 }], equity: [{ time: T + 1800_000, equity: 19900, balance: 19900 }] };
+  const mg = combo.mergeGoldStates(gA, eA);
+  check(Math.abs(mg.balance - 20113.39) < 1e-6 && mg.trades.length === 2 && mg.trades[0].id === "e1" && mg.account.initialCapital === 20000, "Combined account: one 20k capital, P&L of both accounts added, trades merged by exit time.");
+  check(mg.equity.length === 3 && Math.abs(mg.equity[1].equity - 20000) < 1e-6 && Math.abs(mg.equity[2].equity - 20113.39) < 1e-6, "Combined equity curve adds the last known equity of each account.");
+  check(combo.isComboSlot("combo-40k") && !combo.isComboSlot("40k") && combo.COMBO_SLOTS["combo-80k"][1] === "eurusd-h4-80k", "Combined slots map gold 0.5 % + EUR/USD of the same size.");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

@@ -96,7 +96,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
         <div>
           <p className="text-sm font-semibold text-white">XAU/USD <span className="font-normal text-violet-200/60">· Or · {timeframe}</span></p>
           <p className="text-lg font-semibold tabular-nums text-white">{price(last?.close)}
-            {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{price(change)} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
+            {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{change.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
           </p>
         </div>
       </div>
