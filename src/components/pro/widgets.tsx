@@ -226,7 +226,7 @@ export function MonthCalendar() {
 /** Choix du compte affiché : 20k / 40k / 80k, à 0,5 % (référence) ou 0,75 % de risque. Mêmes signaux. */
 export function AccountSwitcher() {
   const { slot, setSlot, accounts } = useCloud();
-  const rows: [string, GoldSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["Essai", ["eurusd-h4"]]];
+  const rows: [string, GoldSlot[]][] = [["Or · 0,5 %", ["main", "40k", "80k"]], ["Or · 0,75 %", ["20k-075", "40k-075", "80k-075"]], ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]]];
   return <div role="tablist" aria-label="Compte PAPER affiché" className="space-y-1.5">
     {rows.map(([caption, slots]) => <div key={caption} className="grid grid-cols-[4.5rem_repeat(3,minmax(0,1fr))] items-center gap-1.5">
       <span className="text-[10px] font-medium leading-tight text-violet-200/60">{caption}</span>
@@ -235,9 +235,9 @@ export function AccountSwitcher() {
         const pnl = a?.configured && a.equity != null ? a.equity - a.capital : null;
         const active = s === slot;
         return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
-          className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${s === "eurusd-h4" ? "col-span-2" : ""} ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
+          className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
           <span className="flex items-center justify-center gap-1 text-[13px] font-semibold text-white">
-            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{s === "eurusd-h4" ? "EUR/USD H4" : `${GOLD_SLOT_CAPITAL[s] / 1000}k`}
+            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[s] / 1000}k`}
           </span>
           <span className={`block text-[10px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
             {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}
@@ -254,7 +254,7 @@ export function EngineControl() {
   const [capital, setCapital] = useState<number>(20000);
   if (!snapshot) return <Panel title="Moteur PAPER" icon={Play}><p className="text-sm text-violet-100/70">Chargement du compte…</p></Panel>;
   if (!snapshot.configured) return <Panel title={`Créer le compte PAPER ${GOLD_SLOT_LABEL[slot]}`} icon={Wallet}>
-    <p className="text-sm text-violet-100/70">{slot === "eurusd-h4" ? "Compte d’essai EUR/USD : repli dans la tendance H4, stop 2,5 × ATR14 H4, objectif 3R, risque 0,5 % par trade, 2 positions maximum." : `Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque ${String(GOLD_SLOT_RISK[slot]).replace(".", ",")} % par trade, expiration 32 bougies, 2 positions maximum.`} Le moteur reste arrêté après la création.</p>
+    <p className="text-sm text-violet-100/70">{slot.startsWith("eurusd-h4") ? "Compte d’essai EUR/USD : repli dans la tendance H4, stop 2,5 × ATR14 H4, objectif 3R, risque 0,5 % par trade, 2 positions maximum." : `Stratégie de référence GOLD M15 figée : TP 2,5R, SL 2,5 × ATR14, risque ${String(GOLD_SLOT_RISK[slot]).replace(".", ",")} % par trade, expiration 32 bougies, 2 positions maximum.`} Le moteur reste arrêté après la création.</p>
     <div className="mt-4 flex flex-wrap items-center gap-3">
       {slot === "main" ? <select value={capital} onChange={e => setCapital(Number(e.target.value))} className="min-h-11 rounded-xl border border-violet-500/30 bg-black/30 px-3 text-white">
         {[20000, 45000].map(v => <option key={v} value={v}>{money(v)}</option>)}

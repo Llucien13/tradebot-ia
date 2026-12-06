@@ -123,7 +123,7 @@ try {
   const dup = swing.swingSeriesForM15(m15, [[{ ...sigs.at(-1), side: 1 }], [{ ...sigs.at(-1), side: -1 }]], cfgS);
   check(dup.go[0] === 1, "When two alignments hit the same M15 bar, the first alignment keeps priority.");
   const ss = swing.createSwingState(cfgS, 20000, T);
-  check(model.goldStateSchema.safeParse(ss).success && ss.rules.symbol === "EUR/USD" && ss.rules.reference.contractSize === 100000 && ss.rules.reference.takeProfitR === 3 && ss.rules.cloudOverlay.sessionsUTC[0].to === 24 && model.isSwingSlot("eurusd-h4") && !model.isSwingSlot("main"), "EUR/USD trial account: valid state, EUR/USD contract, 3R target, entries at any hour.");
+  check(model.goldStateSchema.safeParse(ss).success && ss.rules.symbol === "EUR/USD" && ss.rules.reference.contractSize === 100000 && ss.rules.reference.takeProfitR === 3 && ss.rules.cloudOverlay.sessionsUTC[0].to === 24 && model.isSwingSlot("eurusd-h4") && model.isSwingSlot("eurusd-h4-80k") && model.GOLD_SLOT_CAPITAL["eurusd-h4-40k"] === 40000 && !model.isSwingSlot("main"), "EUR/USD trial account: valid state, EUR/USD contract, 3R target, entries at any hour.");
   const eurPos = { ...position, entry: 1.08321, sl: 1.08021, tp: 1.09221, lots: 0.3 };
   const mixed = push.accountsCycleMessages([
     { slot: "main", previous: base, next: opened },
