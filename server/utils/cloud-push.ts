@@ -2,7 +2,7 @@ import { createHash, createECDH } from "node:crypto";
 import webpush from "web-push";
 import { z } from "zod";
 import { serviceRequest } from "./cloud-paper";
-import { GOLD_SLOT_LABEL, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
+import { GOLD_SLOT_LABEL, GOLD_SLOT_SHORT, GOLD_SLOTS, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
 import { exitLabels } from "../../src/lib/pro/metrics";
 
 // Notifications Web Push (iPhone en application d'écran d'accueil, PC). PAPER uniquement, LIVE OFF.
@@ -183,8 +183,8 @@ export function ftmoMessage(slot: GoldSlot, event: FtmoEvent): PushMessage {
   };
 }
 
-const order: GoldSlot[] = ["main", "40k", "80k"];
-const label = (slot: GoldSlot) => GOLD_SLOT_LABEL[slot];
+const order: readonly GoldSlot[] = GOLD_SLOTS;
+const label = (slot: GoldSlot) => GOLD_SLOT_SHORT[slot];
 
 /**
  * Regroupe les notifications de tous les comptes d'un utilisateur : les comptes partagent les signaux,

@@ -97,6 +97,11 @@ try {
   const ftmoLib = await vite.ssrLoadModule("/src/lib/pro/ftmo.ts");
   check(ftmoLib.ftmoChallenge === extras.ftmoChallenge && ftmoLib.ftmoChallenge(s2, today + 1000).breached, "Shared FTMO module is used by both the app and the server.");
 
+  // Comptes à 0,75 % de risque.
+  const r75 = model.createGoldM15State(40000, T, null, 0.75);
+  check(r75.rules.reference.riskPercent === 0.75 && r75.rules.cloudOverlay.maxOpenRiskPercent === 1.5 && r75.rules.cloudOverlay.dailyLossBlockEUR === 900 && model.goldStateSchema.safeParse(r75).success, "0.75 % account: 1.5 % open risk, daily block 3 losses (900 € on 40k), valid state.");
+  check(model.GOLD_SLOT_RISK["20k-075"] === 0.75 && model.GOLD_SLOT_RISK.main === 0.5 && model.GOLD_SLOT_CAPITAL["80k-075"] === 80000 && s20.rules.cloudOverlay.maxOpenRiskPercent === 1, "Slots map capital and risk; 0.5 % accounts unchanged (1 % open risk, 300 € block).");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

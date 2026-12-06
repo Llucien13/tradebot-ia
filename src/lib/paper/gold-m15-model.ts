@@ -57,13 +57,19 @@ export const GOLD_M15_CAPITAL_OPTIONS = [20000, 40000, 45000, 80000] as const;
 export const goldCapitalSchema = z.union([z.literal(20000), z.literal(40000), z.literal(45000), z.literal(80000)]);
 export type GoldCapital = z.infer<typeof goldCapitalSchema>;
 
-/** Comptes PAPER parallèles : mêmes signaux, capital différent. « main » = compte historique 20k. */
-export const GOLD_SLOTS = ["main", "40k", "80k"] as const;
+/**
+ * Comptes PAPER parallèles : mêmes signaux, capital et risque différents. « main » = compte historique 20k à 0,5 %.
+ * Les comptes « -075 » risquent 0,75 % par trade (test comparatif du 06/12/2026).
+ */
+export const GOLD_SLOTS = ["main", "40k", "80k", "20k-075", "40k-075", "80k-075"] as const;
 export type GoldSlot = typeof GOLD_SLOTS[number];
 export const goldSlotSchema = z.enum(GOLD_SLOTS);
-export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000 };
-export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k" };
-/** Blocage de perte du jour proportionnel au capital : 1,5 % (300 € sur 20 000 €, inchangé). */
+export const GOLD_SLOT_CAPITAL: Record<GoldSlot, GoldCapital> = { main: 20000, "40k": 40000, "80k": 80000, "20k-075": 20000, "40k-075": 40000, "80k-075": 80000 };
+export const GOLD_SLOT_RISK: Record<GoldSlot, number> = { main: 0.5, "40k": 0.5, "80k": 0.5, "20k-075": 0.75, "40k-075": 0.75, "80k-075": 0.75 };
+export const GOLD_SLOT_LABEL: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k · 0,75 %", "40k-075": "40k · 0,75 %", "80k-075": "80k · 0,75 %" };
+/** Libellé court (notifications). */
+export const GOLD_SLOT_SHORT: Record<GoldSlot, string> = { main: "20k", "40k": "40k", "80k": "80k", "20k-075": "20k·0,75", "40k-075": "40k·0,75", "80k-075": "80k·0,75" };
+/** Blocage de perte du jour = 3 pertes complètes : 1,5 % du capital à 0,5 % de risque (300 € sur 20 000 €, inchangé). */
 export const GOLD_DAILY_LOSS_BLOCK_PCT = 1.5;
 
 const finite = z.number().finite();
@@ -84,7 +90,7 @@ export const goldRulesSchema = z.object({
     contractSize: finite.positive(), minLot: finite.positive(), lotStep: finite.positive(), leverage: finite.min(1).max(30),
   }),
   cloudOverlay: z.object({
-    maxPositions: z.number().int().min(1).max(2), maxOpenRiskPercent: finite.positive().max(1),
+    maxPositions: z.number().int().min(1).max(2), maxOpenRiskPercent: finite.positive().max(1.5),
     dailyLossBlockEUR: finite.positive(), dailyLossMode: z.literal("BLOCK_NEW_ENTRIES"), dayTimeZone: z.literal("Europe/Paris"),
     sessionsUTC: z.array(sessionSchema).min(1), fridayLastEntryHourUTC: z.number().int().min(0).max(23),
     weekendCloseUTC: z.object({ weekday: z.number().int(), hour: z.number().int(), minute: z.number().int() }),
@@ -138,9 +144,12 @@ export type GoldSignal = z.infer<typeof goldSignalSchema>;
 export type GoldM15State = z.infer<typeof goldStateSchema>;
 
 /** Mutable, schema-checked copy of the rules, as stored with each account (Current / Previous audit). */
-export function goldRulesSnapshot(initialCapital: number = 20000): GoldM15State["rules"] {
+export function goldRulesSnapshot(initialCapital: number = 20000, riskPercent = 0.5): GoldM15State["rules"] {
   const rules = structuredClone(GOLD_M15_RULES) as unknown as GoldM15State["rules"];
-  rules.cloudOverlay.dailyLossBlockEUR = Math.round(initialCapital * GOLD_DAILY_LOSS_BLOCK_PCT / 100);
+  // Risque par trade ; risque ouvert max = 2 trades ; blocage du jour = 3 pertes (inchangé à 0,5 %).
+  rules.reference.riskPercent = riskPercent;
+  rules.cloudOverlay.maxOpenRiskPercent = 2 * riskPercent;
+  rules.cloudOverlay.dailyLossBlockEUR = Math.round(initialCapital * GOLD_DAILY_LOSS_BLOCK_PCT / 100 * riskPercent / 0.5);
   return goldRulesSchema.parse(rules);
 }
 
@@ -149,9 +158,9 @@ export function isGoldM15State(state: unknown): state is GoldM15State {
     && (state as { engine?: unknown }).engine === "GOLD_M15";
 }
 
-export function createGoldM15State(initialCapital: GoldCapital, createdAt = Date.now(), archive: GoldM15State["archive"] = null): GoldM15State {
+export function createGoldM15State(initialCapital: GoldCapital, createdAt = Date.now(), archive: GoldM15State["archive"] = null, riskPercent = 0.5): GoldM15State {
   return {
-    version: 3, engine: "GOLD_M15", rules: goldRulesSnapshot(initialCapital),
+    version: 3, engine: "GOLD_M15", rules: goldRulesSnapshot(initialCapital, riskPercent),
     account: { initialCapital, currency: "EUR", createdAt },
     balance: initialCapital, running: false, startedAt: null, resumedAt: null, cursor: null,
     positions: [], trades: [], signals: [], day: null,

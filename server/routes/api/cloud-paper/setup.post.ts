@@ -2,7 +2,7 @@ import { defineHandler } from "nitro";
 import { createError, readBody, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
 import { accountInputSchema, PAPER_DEFAULT_CAPITAL, paperCapitalSchema } from "../../../../src/lib/paper/model";
-import { createGoldM15State, goldCapitalSchema, goldRulesSnapshot, goldSlotSchema, GOLD_SLOT_CAPITAL } from "../../../../src/lib/paper/gold-m15-model";
+import { createGoldM15State, goldCapitalSchema, goldRulesSnapshot, goldSlotSchema, GOLD_SLOT_CAPITAL, GOLD_SLOT_RISK } from "../../../../src/lib/paper/gold-m15-model";
 import { strategySchema } from "../../../../src/lib/strategies";
 import {
   commitCloudPaperCycle,
@@ -41,8 +41,9 @@ export default defineHandler(async event => {
     const capital = slot === "main" ? gold.data.initialCapital : GOLD_SLOT_CAPITAL[slot];
     const existing = await getCloudPaperAccount(settings, id, slot);
     if (!existing) {
-      const state = createGoldM15State(capital);
-      await createCloudPaperAccount(settings, id, state, goldRulesSnapshot(capital), slot);
+      const risk = GOLD_SLOT_RISK[slot];
+      const state = createGoldM15State(capital, Date.now(), null, risk);
+      await createCloudPaperAccount(settings, id, state, goldRulesSnapshot(capital, risk), slot);
       return { configured: true, running: false, engine: "GOLD_M15", initialCapital: state.account.initialCapital, currency: "EUR", account: slot };
     }
     if (slot !== "main") throw createError({ statusCode: 409, statusMessage: "Ce compte PAPER existe déjà." });

@@ -1,7 +1,7 @@
 import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { accountInputSchema, paperCapitalSchema, paperStateSchema } from "@/lib/paper/model";
-import { goldCapitalSchema, goldRulesSchema, goldStateSchema, type GoldSlot } from "@/lib/paper/gold-m15-model";
+import { goldCapitalSchema, goldRulesSchema, goldSlotSchema, goldStateSchema, type GoldSlot } from "@/lib/paper/gold-m15-model";
 import { strategySchema } from "@/lib/strategies";
 import { cloudMonitorJournalSchema, cloudMonitorSnapshotSchema } from "@/lib/cloud-monitor-model";
 
@@ -364,7 +364,7 @@ export interface CloudAccountSummary {
 /** Résumé des comptes PAPER 20k / 40k / 80k. */
 export async function readCloudAccounts(session: CloudPaperSession): Promise<CloudAccountSummary[]> {
   const parsed = z.object({ accounts: z.array(z.object({
-    slot: z.enum(["main", "40k", "80k"]), configured: z.boolean(), running: z.boolean(), capital: z.number(),
+    slot: goldSlotSchema, configured: z.boolean(), running: z.boolean(), capital: z.number(),
     balance: z.number().nullable(), equity: z.number().nullable(), trades: z.number(), positions: z.number(),
   })) }).safeParse(await cloudRequest<unknown>("/api/cloud-paper/accounts", session));
   if (!parsed.success) throw new Error("Liste des comptes illisible.");
