@@ -11,7 +11,7 @@ import {
 } from "../../../utils/cloud-paper";
 import { cloudGoldEventsForCycle, cloudPaperEventsForCycle, cloudPaperFeedFreshness } from "../../../utils/cloud-paper-state";
 import { getAsiaCandles, getGoldM15Feed, getPaperMarketFeed, getSwingCandles, getTwelveDataApiKey } from "../../../utils/paper-market-feed";
-import { ASIA_SLOTS, isAsiaSlot, isMixSlot, isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
+import { ASIA_SLOTS, isAsiaSlot, isMixSlot, mixGroupOf, isSwingSlot, SWING_SLOTS } from "../../../../src/lib/paper/gold-m15-model";
 import { mergeStates } from "../../../../src/lib/pro/combo";
 import { ASIA_CONFIGS, asianRangeSeries, quoteToEurBars } from "../../../../src/lib/paper/asian-range";
 import type { GoldM15Feed } from "../../../../src/lib/paper/gold-m15-engine";
@@ -124,8 +124,10 @@ export default defineHandler(async event => {
       }
     }
     const mixRows = accounts.filter((account): account is GoldCloudPaperRow => account.kind === "GOLD_M15" && isMixSlot(account.slot));
-    for (const userId of new Set(mixRows.map(row => row.user_id))) {
-      const rows = mixRows.filter(row => row.user_id === userId);
+    // Un groupe = un utilisateur × un Tout-en-un (20k, 40k ou 80k).
+    for (const key of new Set(mixRows.map(row => `${row.user_id}|${mixGroupOf(row.slot)}`))) {
+      const userId = key.split("|")[0];
+      const rows = mixRows.filter(row => `${row.user_id}|${mixGroupOf(row.slot)}` === key);
       const nexts = rows.map(row => mixNext.get(`${userId}|${row.slot}`) ?? null);
       if (nexts.every(n => n === null)) continue;
       try {

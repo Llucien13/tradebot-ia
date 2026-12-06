@@ -1,7 +1,7 @@
 import type { CloudAccountSummary, CloudPaperSnapshot } from "@/lib/cloud-paper-api";
 
 type JournalEvent = { occurred_at: string };
-import { isGoldM15State, MIX_SLOTS, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
+import { isGoldM15State, MIX_GROUPS, type GoldM15State, type GoldSlot } from "@/lib/paper/gold-m15-model";
 
 /**
  * Comptes combinés : vues qui additionnent en temps réel plusieurs comptes réels de même capital, comme un seul capital.
@@ -13,12 +13,14 @@ export const COMBO_SLOTS = {
   "combo-20k": ["main", "eurusd-h4"],
   "combo-40k": ["40k", "eurusd-h4-40k"],
   "combo-80k": ["80k", "eurusd-h4-80k"],
-  "combo-mix": MIX_SLOTS,
+  "combo-mix20": MIX_GROUPS.mix20,
+  "combo-mix40": MIX_GROUPS.mix40,
+  "combo-mix": MIX_GROUPS.mix,
 } as const satisfies Record<string, readonly GoldSlot[]>;
 export type ComboSlot = keyof typeof COMBO_SLOTS;
 export type ViewSlot = GoldSlot | ComboSlot;
 export const isComboSlot = (slot: ViewSlot): slot is ComboSlot => slot in COMBO_SLOTS;
-export const COMBO_LABEL: Record<ComboSlot, string> = { "combo-20k": "Or + EUR/USD · 20k", "combo-40k": "Or + EUR/USD · 40k", "combo-80k": "Or + EUR/USD · 80k", "combo-mix": "Tout-en-un · 80k" };
+export const COMBO_LABEL: Record<ComboSlot, string> = { "combo-20k": "Or + EUR/USD · 20k", "combo-40k": "Or + EUR/USD · 40k", "combo-80k": "Or + EUR/USD · 80k", "combo-mix20": "Tout-en-un · 20k", "combo-mix40": "Tout-en-un · 40k", "combo-mix": "Tout-en-un · 80k" };
 
 /** Additionne des comptes de même capital : solde = capital + gains de tous, courbe additionnée (dernière valeur connue). */
 export function mergeStates(states: GoldM15State[], name = "Compte combiné"): GoldM15State {

@@ -234,7 +234,7 @@ const SWITCHER_GROUPS: [string, ViewSlot[]][] = [
   ["Range GBP/USD", ["asia-gbpusd", "asia-gbpusd-40k", "asia-gbpusd-80k"]],
   ["Range EUR/USD", ["asia-eurusd", "asia-eurusd-40k", "asia-eurusd-80k"]],
   ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]],
-  ["Tout-en-un 80k", ["combo-mix"]],
+  ["Tout-en-un", ["combo-mix20", "combo-mix40", "combo-mix"]],
 ];
 
 export function AccountSwitcher() {
@@ -263,7 +263,7 @@ export function AccountSwitcher() {
         return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${isComboSlot(s) ? COMBO_LABEL[s] : GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
           className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
           <span className="flex items-center justify-center gap-1 text-[13px] font-semibold text-white">
-            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{s === "combo-mix" ? "Tout-en-un 80k" : `${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
+            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
           </span>
           <span className={`block text-[10px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
             {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}
@@ -281,16 +281,16 @@ export function EngineControl() {
   if (isComboSlot(viewSlot)) {
     const subs = COMBO_SLOTS[viewSlot].map(s => ({ s, a: accounts.find(x => x.slot === s) }));
     const missing = subs.filter(x => !x.a?.configured).length, running = subs.filter(x => x.a?.running).length;
-    const mix = viewSlot === "combo-mix";
+    const mix = viewSlot.startsWith("combo-mix"), mixCap = GOLD_SLOT_CAPITAL[COMBO_SLOTS[viewSlot][0]];
     return <Panel title={COMBO_LABEL[viewSlot]} icon={Wallet}>
       <p className="text-sm text-violet-100/70">{mix
-        ? "Un seul capital de 80 000 € qui fait tourner toutes les stratégies à 0,25 % chacune : or M15, or cassure H1, EUR/USD H4 et cassure du range asiatique sur USD/JPY, GBP/USD et EUR/USD. Les règles FTMO s’appliquent au total : si une limite est dépassée, tous les sous-comptes passent en pause."
+        ? `Un seul capital de ${money(mixCap)} qui fait tourner toutes les stratégies à 0,25 % chacune : or M15, or cassure H1, EUR/USD H4 et cassure du range asiatique sur USD/JPY, GBP/USD et EUR/USD. Les règles FTMO s’appliquent au total : si une limite est dépassée, tous les sous-comptes passent en pause.`
         : `Compte combiné : il additionne en temps réel le compte or ${GOLD_SLOT_LABEL[COMBO_SLOTS[viewSlot][0]]} (0,5 %) et le compte EUR/USD H4 de même taille, comme un seul capital. L’arrêt automatique FTMO reste celui de chaque compte.`}</p>
       <ul className="mt-3 grid grid-cols-1 gap-1 text-xs text-violet-100/70 sm:grid-cols-2">
         {subs.map(({ s, a }) => <li key={s} className="flex items-center gap-1.5">{a?.running ? <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> : <span className="h-1.5 w-1.5 rounded-full bg-violet-400/30" />}{GOLD_SLOT_LABEL[s]}{!a?.configured && <span className="text-violet-200/50">· à créer</span>}</li>)}
       </ul>
       <div className="mt-4 flex flex-wrap gap-3">
-        {missing > 0 && <button disabled={busy} onClick={() => void createAccount(80000)} className="min-h-11 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">Créer les {missing} sous-comptes (moteurs arrêtés)</button>}
+        {missing > 0 && <button disabled={busy} onClick={() => void createAccount(GOLD_SLOT_CAPITAL[COMBO_SLOTS[viewSlot][0]])} className="min-h-11 rounded-xl bg-violet-600 px-5 text-sm font-semibold text-white hover:bg-violet-500 disabled:opacity-50">Créer les {missing} sous-comptes (moteurs arrêtés)</button>}
         {missing === 0 && running < subs.length && <button disabled={busy} onClick={() => void setRunning(true)} className="flex min-h-11 items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"><Play size={16} />Tout démarrer</button>}
         {running > 0 && <button disabled={busy} onClick={() => void setRunning(false)} className="flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/40 px-5 text-sm font-semibold text-violet-100 hover:bg-white/5 disabled:opacity-50"><Pause size={16} />Tout mettre en pause</button>}
       </div>
