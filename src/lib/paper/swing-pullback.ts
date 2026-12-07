@@ -1,4 +1,5 @@
 import type { GoldCandle, GoldSignalSeries } from "./gold-m15-signals";
+import { withoutWeekendBars } from "./market-hours";
 import { createGoldM15State, type GoldCapital, type GoldM15State } from "./gold-m15-model";
 
 /**
@@ -115,7 +116,9 @@ export function donchianSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: 
 /** Signaux de chaque découpage, dans l'ordre des offsets (le premier découpage a priorité sur une même bougie M15). */
 export function swingSignalsAllOffsets(lower: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[][] {
   const fn = cfg.kind === "donchian" ? donchianSignals : swingPullbackSignals;
-  return cfg.offsetsMs.map(off => fn(aggregateToPeriod(lower, cfg.periodMs, off), cfg, fetchedAt));
+  // Bougies plates du week-end (Twelve Data) ignorées : ATR, EMA et canaux identiques aux tests sur exports FTMO.
+  const open = withoutWeekendBars(lower);
+  return cfg.offsetsMs.map(off => fn(aggregateToPeriod(open, cfg.periodMs, off), cfg, fetchedAt));
 }
 
 /** Place chaque signal sur la première bougie M15 qui suit la clôture longue (≤ 6 h), au format du moteur. */

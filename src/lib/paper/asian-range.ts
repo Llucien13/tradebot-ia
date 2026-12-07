@@ -1,5 +1,6 @@
 import type { GoldCandle, GoldSignalSeries } from "./gold-m15-signals";
 import { createGoldM15State, type GoldCapital, type GoldM15State } from "./gold-m15-model";
+import { isWeekendClosedBar, withoutWeekendBars } from "./market-hours";
 
 /**
  * Stratégie « cassure du range asiatique » (comptes PAPER d'essai décidés le 06/12/2026 après grille 2024–2026
@@ -65,10 +66,12 @@ function previousDayAtr(bars: GoldCandle[]): Map<number, number> {
  */
 export function asianRangeSeries(closed: GoldCandle[], cfg: AsiaConfig): GoldSignalSeries {
   const go = new Int8Array(closed.length), dist = new Float32Array(closed.length);
-  const atr = previousDayAtr(closed);
+  // Bougies plates du week-end (Twelve Data) ignorées pour l'ATR journalier et le range, comme dans les tests.
+  const atr = previousDayAtr(withoutWeekendBars(closed));
   let day = -1, hi = -Infinity, lo = Infinity, traded = false, atrDay = NaN;
   for (let i = 0; i < closed.length; i++) {
     const b = closed[i], d = dayOf(b.time), hour = new Date(b.time).getUTCHours();
+    if (isWeekendClosedBar(b.time)) continue;
     if (d !== day) { day = d; hi = -Infinity; lo = Infinity; traded = false; atrDay = atr.get(d) ?? NaN; }
     if (hour < 7) { hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); continue; }
     if (traded || hour >= cfg.endHourUTC || !Number.isFinite(hi)) continue;

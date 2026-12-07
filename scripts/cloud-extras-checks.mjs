@@ -174,6 +174,20 @@ try {
   const mixState = swing.createSwingState(swing.SWING_CONFIGS.XAUUSD_DONCH_H1, 80000, T, 0.25);
   check(mixState.rules.reference.riskPercent === 0.25 && mixState.rules.cloudOverlay.maxOpenRiskPercent === 0.5 && model.goldStateSchema.safeParse(mixState).success, "Trial accounts accept a 0.25 % risk (open risk capped at 0.5 %).");
 
+  // Bougies plates du week-end (Twelve Data) : ignorées par les stratégies d'essai.
+  const mh = await vite.ssrLoadModule("/src/lib/paper/market-hours.ts");
+  const U = (y, m, d, h, mi = 0) => Date.UTC(y, m - 1, d, h, mi);
+  check(mh.isWeekendClosedBar(U(2026, 12, 4, 22, 0)) && !mh.isWeekendClosedBar(U(2026, 12, 4, 21, 45)) && mh.isWeekendClosedBar(U(2026, 12, 6, 21, 45)) && !mh.isWeekendClosedBar(U(2026, 12, 6, 22, 0))
+    && mh.isWeekendClosedBar(U(2026, 7, 10, 21, 0)) && !mh.isWeekendClosedBar(U(2026, 7, 10, 20, 45)) && !mh.isWeekendClosedBar(U(2026, 7, 12, 21, 0)) && mh.isWeekendClosedBar(U(2026, 7, 11, 12, 0)),
+    "Weekend closure: Friday 17:00 to Sunday 17:00 New York time (22:00 UTC in winter, 21:00 UTC in summer).");
+  const realH1 = []; let tt = U(2026, 11, 20, 0);
+  for (let i = 0; realH1.length < 300; i++, tt += 3_600_000) { if (mh.isWeekendClosedBar(tt)) continue; const p = 3000 + 40 * Math.sin(realH1.length / 9) + realH1.length * 0.8; realH1.push({ time: tt, open: p, high: p + 6, low: p - 6, close: p + (realH1.length % 3 - 1) }); }
+  const withFlat = []; tt = realH1[0].time;
+  for (const b of realH1) { while (tt < b.time) { const last = withFlat.at(-1)?.close ?? b.open; withFlat.push({ time: tt, open: last, high: last + 0.1, low: last - 0.1, close: last }); tt += 3_600_000; } withFlat.push(b); tt = b.time + 3_600_000; }
+  const endT = realH1.at(-1).time + 3_600_000;
+  const sA = swing.swingSignalsAllOffsets(realH1, cfgD, endT)[0], sB = swing.swingSignalsAllOffsets(withFlat, cfgD, endT)[0];
+  check(withFlat.length > realH1.length && JSON.stringify(sA) === JSON.stringify(sB), "Gold H1 Donchian: flat weekend bars change neither signals nor stop distances.");
+
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();
