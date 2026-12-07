@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
 import { Bell, BellOff, BellRing, Download, Flag, LineChart, Printer } from "lucide-react";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { toParisChartTime } from "@/lib/pro/candles";
 import { dateTime, exitLabels, money, parisDay, pct, price } from "@/lib/pro/metrics";
-import { cloudPushCommand } from "@/lib/cloud-paper-api";
+import { cloudPushCommand, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
 import type { GoldM15State } from "@/lib/paper/gold-m15-model";
 import { Panel, Pill } from "./ui";
@@ -188,6 +188,64 @@ export function ExportPanel() {
       <button onClick={() => window.print()} className="flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><Printer size={16} />PDF / Imprimer</button>
     </div>
     {gold?.trades.length ? <p className="mt-2 text-[11px] text-violet-200/50">Dernier trade : {dateTime(gold.trades[gold.trades.length - 1].exitTime)} · {price(gold.trades[gold.trades.length - 1].exit)}</p> : null}
+  </Panel>;
+}
+
+/* ───────────── Historique des notifications ───────────── */
+
+const HISTORY_FILTERS: [string, (n: CloudPushHistoryItem) => boolean][] = [
+  ["Tout", () => true],
+  ["Trades", n => /Position/.test(n.title)],
+  ["Résumés", n => /Résumé/.test(n.title)],
+  ["Alertes", n => /FTMO|ne tourne plus/.test(n.title)],
+];
+
+export function NotificationHistory() {
+  const { session } = useCloud();
+  const [items, setItems] = useState<CloudPushHistoryItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState(0);
+  const load = useCallback(async (more: boolean) => {
+    if (!session) return;
+    setLoading(true); setError("");
+    try {
+      const before = more ? items[items.length - 1]?.created_at : undefined;
+      const next = await readCloudPushHistory(session, before, 100);
+      setItems(prev => more ? [...prev, ...next] : next);
+      setDone(next.length < 100);
+    } catch (e) { setError(e instanceof Error ? e.message : "Historique indisponible."); }
+    finally { setLoading(false); }
+  }, [session, items]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { void load(false); }, [session]);
+  const shown = items.filter(HISTORY_FILTERS[filter][1]);
+  const days = new Map<string, CloudPushHistoryItem[]>();
+  for (const n of shown) { const k = new Date(n.created_at).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" }); days.set(k, [...(days.get(k) ?? []), n]); }
+  return <Panel title="Historique des notifications" icon={BellRing} action={<button disabled={loading} onClick={() => void load(false)} className="text-xs text-violet-300 hover:text-white disabled:opacity-50">Actualiser</button>}>
+    <div className="-mx-1 mb-3 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {HISTORY_FILTERS.map(([label], i) => <button key={label} onClick={() => setFilter(i)}
+        className={`min-h-9 shrink-0 rounded-full border px-3 text-xs ${i === filter ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 text-violet-100/70"}`}>{label}</button>)}
+    </div>
+    {error && <p className="text-sm text-rose-300">{error}</p>}
+    {!error && !shown.length && <p className="text-sm text-violet-100/60">{loading ? "Chargement…" : "Aucune notification enregistrée pour l’instant (l’historique démarre le 07/12/2026 et garde 90 jours)."}</p>}
+    <div className="space-y-4">
+      {[...days].map(([day, list]) => <div key={day}>
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-violet-300/70">{day}</p>
+        <ul className="space-y-1.5">
+          {list.map(n => <li key={n.id} className="rounded-xl border border-violet-500/10 bg-[#15102a]/70 p-3">
+            <div className="flex items-start justify-between gap-2">
+              <p className="min-w-0 text-sm font-medium text-white">{n.title}</p>
+              <span className="shrink-0 text-[11px] tabular-nums text-violet-200/50">{new Date(n.created_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" })}</span>
+            </div>
+            <p className="mt-1 whitespace-pre-line break-words text-xs text-violet-100/70">{n.body}</p>
+            {n.delivered === 0 && <p className="mt-1 text-[10px] text-amber-200/70">Non reçue (aucun appareil abonné à ce moment)</p>}
+          </li>)}
+        </ul>
+      </div>)}
+    </div>
+    {items.length > 0 && !done && <button disabled={loading} onClick={() => void load(true)} className="mt-4 min-h-11 w-full rounded-xl border border-violet-400/30 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50">{loading ? "Chargement…" : "Voir plus"}</button>}
   </Panel>;
 }
 

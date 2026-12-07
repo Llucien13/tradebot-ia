@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
-import { BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { Bell, BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
-import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
+import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
 import { isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
@@ -166,10 +166,15 @@ export function ProSettings() {
   </div>;
 }
 
+export function ProNotifications() {
+  return <NotificationHistory />;
+}
+
 export function ProMore() {
   const items = [
     { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
+    { to: "/notifications", label: "Historique des notifications", icon: Bell },
     { to: "/strategie", label: "Stratégie", icon: Target },
     { to: "/parametres", label: "Paramètres", icon: Settings },
   ];

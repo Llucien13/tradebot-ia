@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { AccountSwitcher } from "./widgets";
-import { BarChart3, BookOpen, CandlestickChart, Clock, Home, Layers, LogOut, Menu, NotebookPen, RefreshCw, Settings, ShieldCheck, Target, Wallet } from "lucide-react";
+import { BarChart3, Bell, BookOpen, CandlestickChart, Clock, Home, Layers, LogOut, Menu, NotebookPen, RefreshCw, Settings, ShieldCheck, Target, Wallet } from "lucide-react";
 import { CloudProvider, useCloud } from "@/lib/pro/cloud-context";
 import { money } from "@/lib/pro/metrics";
 import { RELEASE } from "@/release";
@@ -17,6 +17,7 @@ const desktopLinks = [
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
   { to: "/mes-trades", label: "Mes trades", icon: NotebookPen },
+  { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/strategie", label: "Stratégie", icon: Target },
   { to: "/parametres", label: "Paramètres", icon: Settings },
 ];

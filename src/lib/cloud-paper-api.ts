@@ -273,6 +273,19 @@ export async function readCloudPaperJournal(session: CloudPaperSession, account:
   return parsed.data.events;
 }
 
+export interface CloudPushHistoryItem { id: number; title: string; body: string; tag: string | null; delivered: number; created_at: string }
+
+/** Historique des notifications envoyées (90 jours, plus récentes d'abord). */
+export async function readCloudPushHistory(session: CloudPaperSession, before?: string, limit = 100): Promise<CloudPushHistoryItem[]> {
+  const q = `limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  const response = await cloudRequest<unknown>(`/api/cloud-paper/notifications?${q}`, session);
+  const parsed = z.object({
+    notifications: z.array(z.object({ id: z.number(), title: z.string(), body: z.string(), tag: z.string().nullable(), delivered: z.number(), created_at: z.string() })),
+  }).safeParse(response);
+  if (!parsed.success) throw new Error("Historique des notifications invalide.");
+  return parsed.data.notifications as CloudPushHistoryItem[];
+}
+
 export async function readCloudMonitorState(session: CloudPaperSession) {
   const response = await cloudRequest<unknown>("/api/paper-monitor/state", session);
   const parsed = z.object({

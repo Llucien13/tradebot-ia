@@ -65,6 +65,7 @@ export async function countPushSubscriptions(settings: Settings, userId: string)
 export async function sendPushToUser(settings: Settings, userId: string, messages: PushMessage[]): Promise<number> {
   if (!messages.length) return 0;
   let sent = 0;
+  const delivered = messages.map(() => 0);
   try {
     const keys = vapidKeys();
     const rows = storedSchema.parse(await serviceRequest<unknown>(settings, `cloud_push_subscriptions?select=endpoint,p256dh,auth&user_id=eq.${encodeURIComponent(userId)}`));
@@ -78,6 +79,7 @@ export async function sendPushToUser(settings: Settings, userId: string, message
             { vapidDetails: { subject: "https://tradebot-ia-1ab6.vercel.app", publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 3600, urgency: "high" },
           );
           sent++;
+          delivered[messages.indexOf(message)]++;
           ok = true;
         } catch (error) {
           const status = (error as { statusCode?: number }).statusCode;
@@ -99,7 +101,20 @@ export async function sendPushToUser(settings: Settings, userId: string, message
   } catch (error) {
     console.error("Notifications indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
   }
+  // Historique (best-effort) : chaque notification est gardée 90 jours, même si aucun appareil ne l'a reçue.
+  await serviceRequest(settings, "cloud_push_history", {
+    method: "POST",
+    headers: { Prefer: "return=minimal" },
+    body: JSON.stringify(messages.map((m, i) => ({ user_id: userId, title: m.title.slice(0, 300), body: m.body.slice(0, 2000), tag: m.tag?.slice(0, 200) ?? null, delivered: delivered[i] }))),
+  }).catch(error => console.error("Historique des notifications non enregistré :", error instanceof Error ? error.message : "erreur inconnue"));
   return sent;
+}
+
+/** Dernières notifications de l'utilisateur (plus récentes d'abord). */
+export async function readPushHistory(settings: Settings, userId: string, limit = 100, before?: string) {
+  const filter = before ? `&created_at=lt.${encodeURIComponent(before)}` : "";
+  const rows = await serviceRequest<unknown>(settings, `cloud_push_history?select=id,title,body,tag,delivered,created_at&user_id=eq.${encodeURIComponent(userId)}${filter}&order=created_at.desc&limit=${limit}`);
+  return z.array(z.object({ id: z.number(), title: z.string(), body: z.string(), tag: z.string().nullable(), delivered: z.number(), created_at: z.string() })).parse(rows);
 }
 
 const eur = (value: number, sign = false) =>
