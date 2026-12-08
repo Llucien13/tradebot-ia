@@ -3,7 +3,7 @@ import { BarChart3, Bell, BookOpen, ChevronRight, LogOut, NotebookPen, ScrollTex
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
-import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
+import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
@@ -18,6 +18,7 @@ export function ProHome() {
   const { snapshot, slot } = useCloud();
   return <>
     <NotificationsBanner />
+    <OpenNow />
     <StrategyOverview />
     <h2 id="detail" className="scroll-mt-28 pt-2 text-sm font-semibold text-violet-200">Détail · {slotTitle(slot)}</h2>
     <StatCards />
@@ -68,6 +69,7 @@ export function ProJournal() {
 export function ProStats() {
   const m = useGoldMetrics();
   return <>
+    <TestComparison />
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-3 [&>*]:min-w-0">
       <PerformancePanel />
       <StrategyStats />

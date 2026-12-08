@@ -1,13 +1,15 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { BarChart3, Bell, BellOff, BellRing, ChevronDown, Download, Flag, LineChart, Printer } from "lucide-react";
+import { BarChart3, Bell, BellOff, BellRing, ChevronDown, FlaskConical, Layers, Download, Flag, LineChart, Printer } from "lucide-react";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { toParisChartTime } from "@/lib/pro/candles";
 import { dateTime, exitLabels, money, parisDay, pct, price } from "@/lib/pro/metrics";
-import { cloudPushCommand, readCloudOverview, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
-import type { Overview } from "@/lib/pro/overview";
+import { cloudPushCommand, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
 import { navOf, OVERVIEW_NAV, slotFor, tierOfSlot, type NavKey } from "@/lib/pro/nav";
+import { useOverview } from "@/lib/pro/use-overview";
+import { EXPECTED, VERDICT_DOT, verdictOf, worstVerdict, type Verdict } from "@/lib/pro/expectations";
+import type { ViewSlot } from "@/lib/pro/combo";
 import { SizePicker } from "./widgets";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
 import type { GoldM15State } from "@/lib/paper/gold-m15-model";
@@ -209,38 +211,95 @@ const addRows = (rows: Sums[]): Sums => rows.reduce((s, r) => ({ today: s.today 
 const RANGE_KEYS = ["range-usdjpy", "range-gbpusd", "range-eurusd"];
 
 /** Accueil : bilan par stratégie. Toucher une ligne affiche ce compte juste en dessous. */
+/** Descend jusqu’au détail du compte s’il n’est pas visible (iPhone). */
+function scrollToDetail() {
+  requestAnimationFrame(() => { const el = document.getElementById("detail"); if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+}
+
+/** Toutes les positions ouvertes en ce moment, tous marchés, pour la taille de compte choisie. */
+export function OpenNow() {
+  const { slot, setSlot } = useCloud();
+  const { data } = useOverview();
+  const tier = tierOfSlot(slot);
+  const list = data?.tiers.find(t => t.tier === tier)?.positions ?? [];
+  if (!data) return null;
+  const digits = (symbol: string) => symbol.includes("JPY") ? 3 : symbol.startsWith("XAU") ? 2 : 5;
+  return <Panel title={`Ouvert maintenant (${list.length})`} icon={Layers}>
+    {!list.length ? <p className="text-sm text-violet-100/60">Aucune position ouverte. Le bot surveille les marchés.</p> :
+      <ul className="divide-y divide-white/5">{list.map(p => {
+        const label = p.key.startsWith("range-") ? `Range ${p.symbol}` : p.label;
+        return <li key={`${p.slot}-${p.entryTime}`}>
+          <button onClick={() => { setSlot(p.slot as ViewSlot); scrollToDetail(); }} className="flex min-h-12 w-full items-center justify-between gap-3 py-2 text-left hover:bg-white/[0.03]">
+            <span className="min-w-0">
+              <span className="flex items-center gap-1.5 text-sm font-medium text-white">{label}<Pill tone={p.side === 1 ? "green" : "red"}>{p.side === 1 ? "BUY" : "SELL"}</Pill></span>
+              <span className="block text-[11px] text-violet-200/60 tabular-nums">{p.symbol} · entrée {p.entry.toFixed(digits(p.symbol)).replace(".", ",")} · {dateTime(p.entryTime)}</span>
+            </span>
+            <span className={`shrink-0 text-sm font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : p.floating >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{p.floating == null ? "—" : money(p.floating, true)}</span>
+          </button>
+        </li>;
+      })}</ul>}
+    <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · gain ou perte en cours estimé au dernier passage du bot, hors frais. Touchez une ligne pour son détail.</p>
+  </Panel>;
+}
+
+/** « Est-ce normal ? » : résultats PAPER comparés aux tests, stratégie par stratégie. */
+export function TestComparison() {
+  const { slot } = useCloud();
+  const { data } = useOverview();
+  const tier = tierOfSlot(slot);
+  const rows = (data?.tiers.find(t => t.tier === tier)?.rows ?? []).filter(r => r.configured && EXPECTED[r.key] && r.key !== "gold-m15-075");
+  const NAMES: Record<string, string> = { "gold-m15": "Or M15", "gold-h1": "Or H1", "eurusd-h4": "EUR/USD H4", "range-usdjpy": "Range USD/JPY", "range-gbpusd": "Range GBP/USD", "range-eurusd": "Range EUR/USD" };
+  const label = (key: string, short: string) => NAMES[key] ?? short;
+  return <Panel title="Comparaison avec les tests" icon={FlaskConical}>
+    {!data ? <p className="text-sm text-violet-100/60">Chargement…</p> : <ul className="space-y-2.5">{rows.map(r => {
+      const v = verdictOf(r)!, x = EXPECTED[r.key], n = r.wins + r.losses;
+      return <li key={r.key} className="rounded-xl border border-white/5 bg-black/20 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-sm font-medium text-white"><span className={`h-2.5 w-2.5 rounded-full ${VERDICT_DOT[v.level]}`} />{label(r.key, r.short)}</span>
+          <span className="text-xs font-semibold text-violet-100/80">{v.short}</span>
+        </div>
+        <p className="mt-1 text-xs text-violet-100/70">{v.text}</p>
+        <p className="mt-1 text-[11px] text-violet-200/50 tabular-nums">PAPER : {n} trade{n > 1 ? "s" : ""}{n ? ` · ${Math.round(r.wins / n * 100)} % gagnés` : ""} · série en cours {r.streak} · pire série {r.maxStreak} — Tests : {x.winRate.toFixed(0)} % gagnés · pire série {x.maxStreak} · ~{String(x.perWeek).replace(".", ",")} trades/sem.</p>
+      </li>;
+    })}</ul>}
+    <p className="mt-3 text-[11px] text-violet-200/50">Tests : replay du moteur actuel sur les exports FTMO du 01/02/2024 au 26/11/2026, coûts inclus. Une série de pertes plus longue que la pire des tests ou un taux de réussite nettement plus bas (après une vingtaine de trades) mérite qu’on regarde ; le reste fait partie du fonctionnement normal.</p>
+  </Panel>;
+}
+
+/** Voyant de santé du bot (en-tête) : vert si le dernier passage date de moins de 35 min. */
+export function BotHealth() {
+  const { data } = useOverview();
+  const last = data?.lastCycle ? Date.parse(data.lastCycle) : null;
+  const age = last == null ? null : Math.max(0, Math.round(((data?.at ?? Date.now()) - last) / 60000));
+  const ok = age != null && age <= 35;
+  return <span title={age == null ? "Dernier passage inconnu" : `Dernier passage du bot il y a ${age} min`}
+    className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs ${ok ? "border-emerald-400/30 text-emerald-300" : age == null ? "border-violet-500/20 text-violet-200/60" : "border-rose-400/40 bg-rose-500/10 text-rose-200"}`}>
+    <span className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-400" : age == null ? "bg-violet-300/40" : "animate-pulse bg-rose-500"}`} />
+    <span className="hidden sm:inline">{age == null ? "Bot …" : ok ? "Bot actif ·" : "Bot arrêté ?"}</span>{age == null ? "" : `${age} min`}
+  </span>;
+}
+
 export function StrategyOverview() {
-  const { session, slot, setSlot } = useCloud();
-  const [data, setData] = useState<Overview[] | null>(null);
-  const [error, setError] = useState("");
+  const { slot, setSlot } = useCloud();
+  const { data: payload, error } = useOverview();
+  const data = payload?.tiers;
   const nav = navOf(slot), tier = tierOfSlot(slot);
   const [rangeOpen, setRangeOpen] = useState(nav?.def.key === "range");
-  useEffect(() => {
-    if (!session) return;
-    let alive = true;
-    const load = () => readCloudOverview(session).then(d => { if (alive) { setData(d); setError(""); } }).catch(e => alive && setError(e instanceof Error ? e.message : "Bilan indisponible."));
-    void load(); const id = window.setInterval(load, 60_000);
-    return () => { alive = false; window.clearInterval(id); };
-  }, [session]);
   const o = data?.find(x => x.tier === tier);
   const byKey = new Map((o?.rows ?? []).filter(r => r.configured).map(r => [r.key, r]));
-  const pick = (key: NavKey, index = 0) => {
-    setSlot(slotFor(key, tier, index));
-    // Sur iPhone, descendre jusqu’au détail s’il n’est pas visible.
-    requestAnimationFrame(() => { const el = document.getElementById("detail"); if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
-  };
-  const Line = ({ label, r, on = false, bold = false, sub = false, onPick, extra }: { label: string; r: Sums; on?: boolean; bold?: boolean; sub?: boolean; onPick?: () => void; extra?: ReactNode }) =>
+  const pick = (key: NavKey, index = 0) => { setSlot(slotFor(key, tier, index)); scrollToDetail(); };
+  const Line = ({ label, r, on = false, bold = false, sub = false, onPick, extra, verdict }: { label: string; r: Sums; on?: boolean; bold?: boolean; sub?: boolean; onPick?: () => void; extra?: ReactNode; verdict?: Verdict | null }) =>
     <tr onClick={onPick} onKeyDown={e => { if (onPick && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onPick(); } }} tabIndex={onPick ? 0 : undefined} role={onPick ? "button" : undefined} aria-pressed={onPick ? on : undefined}
       className={`border-t border-violet-500/10 ${bold ? "font-semibold" : ""} ${onPick ? "cursor-pointer hover:bg-white/[0.03]" : ""} ${on ? "bg-violet-600/20" : ""}`}>
       <td className={`py-2 pr-2 text-left text-white ${sub ? "pl-4 text-violet-100/80" : "pl-1"}`}>
-        <span className="flex items-center gap-1">{on && <span className="h-3.5 w-0.5 rounded bg-violet-400" />}{extra}{label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300" title="positions ouvertes">● {r.open}</span>}</span>
+        <span className="flex items-center gap-1 whitespace-nowrap">{on && <span className="h-3.5 w-0.5 rounded bg-violet-400" />}{extra}{verdict && <span className={`h-2 w-2 shrink-0 rounded-full ${VERDICT_DOT[verdict.level]}`} title={verdict.text} aria-label={verdict.short} />}{label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300" title="positions ouvertes">● {r.open}</span>}</span>
       </td>
       <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.today)}`}>{amount(r.today)}</td>
       <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.week)}`}>{amount(r.week)}</td>
       <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.total)}`}>{amount(r.total)}</td>
       <td className="py-2 pl-1 pr-1 text-right whitespace-nowrap tabular-nums text-violet-100/80">{r.wins}✅ {r.losses}❌</td>
     </tr>;
-  const simple = (key: string, label: string) => { const r = byKey.get(key); if (!r) return null; const [k] = OVERVIEW_NAV[key]; return <Line key={key} label={label} r={r} on={nav?.def.key === k} onPick={() => pick(k)} />; };
+  const simple = (key: string, label: string) => { const r = byKey.get(key); if (!r) return null; const [k] = OVERVIEW_NAV[key]; return <Line key={key} label={label} r={r} on={nav?.def.key === k} onPick={() => pick(k)} verdict={verdictOf(r)} />; };
   const ranges = RANGE_KEYS.map(k => byKey.get(k)).filter((r): r is NonNullable<typeof r> => !!r);
   const main = [byKey.get("gold-m15"), byKey.get("gold-h1"), byKey.get("eurusd-h4"), ...ranges].filter((r): r is NonNullable<typeof r> => !!r);
   const variants = ["gold-m15-075", "mix"].some(k => byKey.has(k));
@@ -250,23 +309,23 @@ export function StrategyOverview() {
     {o && <div className="-mx-1 overflow-x-auto px-1">
       <table className="w-full min-w-[330px] text-xs sm:text-sm">
         <thead><tr className="text-[11px] uppercase tracking-wide text-violet-300/70">
-          <th className="pb-1 pl-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="pb-1 text-right font-medium">Total €</th><th className="pb-1 pr-1 text-right font-medium">Trades</th>
+          <th className="pb-1 pl-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="pb-1 text-right font-medium">Total</th><th className="pb-1 pr-1 text-right font-medium">Trades</th>
         </tr></thead>
         <tbody>
           {simple("gold-m15", "Or M15")}
           {simple("gold-h1", "Or H1")}
           {simple("eurusd-h4", "EUR/USD H4")}
           {ranges.length > 0 && <Line label="Range asiatique" r={addRows(ranges)} on={nav?.def.key === "range" && !rangeOpen}
-            extra={<ChevronDown size={14} className={`text-violet-300 transition ${rangeOpen ? "" : "-rotate-90"}`} />}
+            verdict={worstVerdict(ranges.map(verdictOf))} extra={<ChevronDown size={14} className={`text-violet-300 transition ${rangeOpen ? "" : "-rotate-90"}`} />}
             onPick={() => { if (!rangeOpen) pick("range", nav?.def.key === "range" ? nav.index : 0); setRangeOpen(!rangeOpen); }} />}
-          {rangeOpen && RANGE_KEYS.map((k, i) => { const r = byKey.get(k); return r ? <Line key={k} sub label={["USD/JPY", "GBP/USD", "EUR/USD"][i]} r={r} on={nav?.def.key === "range" && nav.index === i} onPick={() => pick("range", i)} /> : null; })}
+          {rangeOpen && RANGE_KEYS.map((k, i) => { const r = byKey.get(k); return r ? <Line key={k} sub label={["USD/JPY", "GBP/USD", "EUR/USD"][i]} r={r} verdict={verdictOf(r)} on={nav?.def.key === "range" && nav.index === i} onPick={() => pick("range", i)} /> : null; })}
           <Line label="Total" r={addRows(main)} bold />
           {variants && <tr><td colSpan={5} className="pt-4 pb-1 pl-1 text-[11px] uppercase tracking-wide text-violet-300/70">Variantes (non additionnées)</td></tr>}
           {simple("gold-m15-075", "Or M15 0,75 %")}
           {simple("mix", "Tout-en-un")}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · montants en € · touchez une ligne pour voir son détail · gains et pertes réalisés · ● = positions ouvertes. PAPER.</p>
+      <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · montants en € · touchez une ligne pour voir son détail · gains et pertes réalisés · ● bleu = positions ouvertes · pastille = comparaison avec les tests (verte : normal, orange : à suivre, rouge : à surveiller, grise : trop tôt). PAPER.</p>
     </div>}
   </Panel>;
 }

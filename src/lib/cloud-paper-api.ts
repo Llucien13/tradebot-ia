@@ -275,12 +275,18 @@ export async function readCloudPaperJournal(session: CloudPaperSession, account:
 }
 
 /** Bilan par stratégie (20k, 40k, 80k). */
-export async function readCloudOverview(session: CloudPaperSession): Promise<Overview[]> {
+export interface OverviewPayload { tiers: Overview[]; lastCycle: string | null; at: number }
+export async function readCloudOverview(session: CloudPaperSession): Promise<OverviewPayload> {
   const response = await cloudRequest<unknown>("/api/cloud-paper/overview", session);
-  const row = z.object({ key: z.string(), label: z.string(), short: z.string(), variant: z.boolean(), configured: z.boolean(), running: z.boolean(), today: z.number(), week: z.number(), total: z.number(), wins: z.number(), losses: z.number(), open: z.number() });
-  const parsed = z.object({ tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: row.pick({ today: true, week: true, total: true, wins: true, losses: true, open: true }) })) }).safeParse(response);
+  const sums = { today: z.number(), week: z.number(), total: z.number(), wins: z.number(), losses: z.number(), open: z.number() };
+  const row = z.object({ key: z.string(), label: z.string(), short: z.string(), variant: z.boolean(), configured: z.boolean(), running: z.boolean(), ...sums, streak: z.number().default(0), maxStreak: z.number().default(0) });
+  const position = z.object({ key: z.string(), label: z.string(), slot: z.string(), symbol: z.string(), side: z.number(), entry: z.number(), sl: z.number(), tp: z.number(), lots: z.number(), entryTime: z.number(), floating: z.number().nullable() });
+  const parsed = z.object({
+    at: z.number().default(() => Date.now()), lastCycle: z.string().nullable().default(null),
+    tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: z.object(sums), positions: z.array(position).default([]) })),
+  }).safeParse(response);
   if (!parsed.success) throw new Error("Bilan invalide.");
-  return parsed.data.tiers as Overview[];
+  return parsed.data as OverviewPayload;
 }
 
 export interface CloudPushHistoryItem { id: number; title: string; body: string; tag: string | null; delivered: number; created_at: string }

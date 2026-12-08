@@ -25,8 +25,11 @@ export const STRATEGY_ROWS: StrategyRowDef[] = [
   { key: "mix", label: "Tout-en-un (6 stratégies à 0,25 %)", short: "Tout-en-un", slots: { 20000: mixOf("mix20"), 40000: mixOf("mix40"), 80000: mixOf("mix") }, variant: true },
 ];
 
-export interface OverviewRow { key: string; label: string; short: string; variant: boolean; configured: boolean; running: boolean; today: number; week: number; total: number; wins: number; losses: number; open: number }
-export interface Overview { tier: Tier; rows: OverviewRow[]; total: Omit<OverviewRow, "key" | "label" | "short" | "variant" | "configured" | "running"> }
+export interface OverviewRow { key: string; label: string; short: string; variant: boolean; configured: boolean; running: boolean; today: number; week: number; total: number; wins: number; losses: number; open: number; streak: number; maxStreak: number }
+export type OverviewSums = Pick<OverviewRow, "today" | "week" | "total" | "wins" | "losses" | "open">;
+/** Position ouverte d'une stratégie principale (pour la vue « Ouvert maintenant »). */
+export interface OpenPosition { key: string; label: string; slot: GoldSlot; symbol: string; side: number; entry: number; sl: number; tp: number; lots: number; entryTime: number; floating: number | null }
+export interface Overview { tier: Tier; rows: OverviewRow[]; total: OverviewSums; positions: OpenPosition[] }
 
 const parisKey = (time: number) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
 /** Lundi (Paris) de la semaine de `now`, au format AAAA-MM-JJ. */
@@ -41,6 +44,9 @@ export function computeOverview(states: Partial<Record<GoldSlot, { state: GoldM1
   const rows: OverviewRow[] = STRATEGY_ROWS.map(def => {
     const accounts = def.slots[tier].map(slot => states[slot]).filter((a): a is { state: GoldM15State; running: boolean } => !!a);
     const trades = accounts.flatMap(a => a.state.trades);
+    // Séries de pertes (trade à 0 € ou moins = perdu, comme dans les tests) : en cours et la plus longue.
+    let streak = 0, maxStreak = 0;
+    for (const t of [...trades].sort((a, b) => a.exitTime - b.exitTime)) { if (t.pnlEUR <= 0) { streak++; maxStreak = Math.max(maxStreak, streak); } else streak = 0; }
     const day = (t: { exitTime: number }) => parisKey(t.exitTime);
     return {
       key: def.key, label: def.label, short: def.short, variant: !!def.variant,
@@ -50,11 +56,21 @@ export function computeOverview(states: Partial<Record<GoldSlot, { state: GoldM1
       total: accounts.reduce((s, a) => s + a.state.balance - a.state.account.initialCapital, 0),
       wins: trades.filter(t => t.pnlEUR > 0).length, losses: trades.filter(t => t.pnlEUR <= 0).length,
       open: accounts.reduce((s, a) => s + a.state.positions.length, 0),
+      streak, maxStreak,
     };
   });
   const main = rows.filter(r => !r.variant && r.configured);
   const sum = (k: "today" | "week" | "total" | "wins" | "losses" | "open") => main.reduce((s, r) => s + r[k], 0);
-  return { tier, rows, total: { today: sum("today"), week: sum("week"), total: sum("total"), wins: sum("wins"), losses: sum("losses"), open: sum("open") } };
+  const positions: OpenPosition[] = STRATEGY_ROWS.filter(d => !d.variant).flatMap(def => def.slots[tier].flatMap(slot => {
+    const a = states[slot];
+    if (!a) return [];
+    const st = a.state, last = st.lastPrice?.price ?? null, fx = st.fx?.rate ?? null;
+    return st.positions.map(p => ({
+      key: def.key, label: def.short, slot, symbol: st.rules.symbol, side: p.side, entry: p.entry, sl: p.sl, tp: p.tp, lots: p.lots, entryTime: p.entryTime,
+      floating: last == null || !fx ? null : (last - p.entry) * p.side * st.rules.reference.contractSize * p.lots / fx,
+    }));
+  })).sort((a, b) => b.entryTime - a.entryTime);
+  return { tier, rows, positions, total: { today: sum("today"), week: sum("week"), total: sum("total"), wins: sum("wins"), losses: sum("losses"), open: sum("open") } };
 }
 
 /** Stratégie d'un compte (pour regrouper les notifications) ; taille du compte. */

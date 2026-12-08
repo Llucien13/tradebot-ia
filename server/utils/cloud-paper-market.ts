@@ -58,6 +58,13 @@ export async function saveMarket(settings: Settings, feed: GoldM15Feed, symbol: 
 
 export const saveGoldMarket = (settings: Settings, feed: GoldM15Feed) => saveMarket(settings, feed, "XAU/USD", feed.xau);
 
+/** Heure du dernier enregistrement des bougies (sans les bougies) : sert de « dernier passage du bot ». */
+export async function readMarketUpdatedAt(settings: Settings, symbol: ChartSymbol = "XAU/USD"): Promise<string | null> {
+  const rows = await serviceRequest<unknown>(settings, `cloud_paper_market?select=updated_at&id=eq.${encodeURIComponent(marketId(symbol))}&limit=1`);
+  const first = Array.isArray(rows) ? rows[0] as { updated_at?: unknown } | undefined : undefined;
+  return typeof first?.updated_at === "string" ? first.updated_at : null;
+}
+
 export async function readGoldMarket(settings: Settings, symbol: ChartSymbol = "XAU/USD") {
   const rows = await serviceRequest<unknown>(
     settings,

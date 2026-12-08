@@ -196,6 +196,15 @@ try {
   const o20 = ov.computeOverview(stO, 20000, nowO);
   const rM = o20.rows.find(r => r.key === "gold-m15"), rH = o20.rows.find(r => r.key === "gold-h1");
   check(rM.today === 100 && rM.wins === 1 && rH.today === 0 && rH.week === -97 && rH.losses === 1 && o20.total.today === 100 && o20.total.week === 3 && !o20.rows.find(r => r.key === "range-eurusd").configured, "Overview: today / week per strategy; 0.75 % variant not added to the total.");
+  // Séries de pertes, positions ouvertes et comparaison avec les tests (08/12/2026).
+  const stS = { main: { state: { ...mk([[nowO - 9e6, 50], [nowO - 8e6, -20], [nowO - 7e6, -20], [nowO - 6e6, 30], [nowO - 5e6, -20], [nowO - 4e6, 0]]), positions: [{ id: "p1", side: 1, entry: 100, sl: 90, tp: 140, lots: 0.5, entryTime: nowO - 1e6 }], lastPrice: { time: nowO, price: 104 }, fx: { time: nowO, rate: 2 }, rules: { ...closed.rules, symbol: "XAU/USD", reference: { ...closed.rules.reference, contractSize: 100 } } }, running: true } };
+  const oS = ov.computeOverview(stS, 20000, nowO), rS = oS.rows.find(r => r.key === "gold-m15");
+  check(rS.streak === 2 && rS.maxStreak === 2 && oS.positions.length === 1 && oS.positions[0].floating === 100 && oS.positions[0].key === "gold-m15", "Overview: current / longest losing streak (0 € = loss) and open positions with floating P&L.");
+  const ex = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
+  const V = (wins, losses, streak, key = "gold-m15") => ex.verdictOf({ key, wins, losses, streak }).level;
+  check(V(0, 0, 0) === "wait" && V(3, 4, 1) === "wait" && V(13, 17, 1) === "ok" && V(5, 25, 1) === "warn" && V(10, 10, 12) === "warn" && V(10, 10, 18) === "bad" && V(2, 7, 7, "range-usdjpy") === "bad" && ex.verdictOf({ key: "mix", wins: 1, losses: 1, streak: 0 }) === null
+    && ex.worstVerdict([ex.verdictOf({ key: "range-eurusd", wins: 15, losses: 15, streak: 1 }), ex.verdictOf({ key: "range-gbpusd", wins: 3, losses: 9, streak: 8 })]).level === "bad",
+    "Test comparison: too early under 20 trades, long streak warning, beyond worst tested streak = watch, low win rate flagged.");
   check(ov.strategyOfSlot("mix20-eurusd").def.key === "range-eurusd" && ov.strategyOfSlot("mix20-eurusd").inMix && ov.strategyOfSlot("asia-gbpusd-80k").tier === 80000, "Overview: all-in-one sub-accounts map to their strategy.");
 
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);

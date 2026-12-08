@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { AccountSwitcher } from "./widgets";
+import { BotHealth } from "./extras";
 import { BarChart3, Bell, BookOpen, CandlestickChart, Clock, Home, Layers, LogOut, Menu, NotebookPen, RefreshCw, Settings, ShieldCheck, Target, Wallet } from "lucide-react";
 import { CloudProvider, useCloud } from "@/lib/pro/cloud-context";
 import { money } from "@/lib/pro/metrics";
@@ -14,12 +15,10 @@ const desktopLinks = [
   { to: "/", label: "Accueil", icon: Home },
   { to: "/trading", label: "Trading", icon: CandlestickChart },
   { to: "/positions", label: "Positions", icon: Layers },
-  { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
-  { to: "/mes-trades", label: "Mes trades", icon: NotebookPen },
   { to: "/notifications", label: "Notifications", icon: Bell },
-  { to: "/strategie", label: "Stratégie", icon: Target },
   { to: "/parametres", label: "Paramètres", icon: Settings },
+  { to: "/plus", label: "Plus", icon: Menu },
 ];
 const mobileLinks = [
   { to: "/", label: "Accueil", icon: Home },
@@ -100,6 +99,7 @@ function Shell() {
           <div className="lg:hidden"><Logo /></div>
           <div className="hidden lg:block"><h1 className="text-xl font-bold">TradeBot IA</h1><p className="text-xs text-violet-200/60">Système de trading automatisé · or et forex · PAPER</p></div>
           <div className="flex items-center gap-2">
+            <BotHealth />
             <div className="hidden sm:block"><Badges /></div>
             <button onClick={() => void refresh()} aria-label="Actualiser" className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-500/20 text-violet-200 hover:bg-white/5"><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /></button>
           </div>
@@ -120,7 +120,7 @@ function Shell() {
       <footer className="fixed inset-x-0 bottom-0 z-10 hidden items-center gap-6 border-t border-violet-500/10 bg-[#0e0920]/95 px-6 py-2 text-xs text-violet-100/70 lg:left-60 lg:flex">
         <span className={`flex items-center gap-2 font-semibold ${gold?.running ? "text-emerald-400" : "text-amber-300"}`}><ShieldCheck size={14} />{gold?.running ? "MONITORING" : "EN PAUSE"}</span>
         <span>Stratégie : {gold?.rules.name ?? "—"}{gold ? ` · ${String(gold.rules.reference.takeProfitR).replace(".", ",")}R` : ""}</span><span>Risque : {gold ? `${gold.rules.reference.riskPercent.toFixed(2).replace(".", ",")} %` : "—"}</span>
-        <span>PAPER : {money(gold?.balance ?? null)}</span><span>LIVE : <b className="text-rose-400">OFF</b></span>
+        <span>Solde PAPER : {money(gold?.balance ?? null)}</span>
         <span className="ml-auto flex items-center gap-1"><Clock size={13} />{now} (Paris)</span>
       </footer>
     </div>
