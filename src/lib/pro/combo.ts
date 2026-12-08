@@ -44,7 +44,7 @@ export function mergeStates(states: GoldM15State[], name = "Compte combiné"): G
     balance: states.reduce((s, st) => s + st.balance, 0) - extra,
     // Vue combinée : chaque position garde son marché (nom, dernier prix, contrat, conversion) pour un affichage juste.
     positions: states.flatMap(st => st.positions.map(p => ({ ...p, view: { symbol: st.rules.symbol, last: st.lastPrice?.price ?? null, contract: st.rules.reference.contractSize, fx: st.fx?.rate ?? null, expiry: st.rules.reference.expiryBars } }))).sort((a, b) => a.entryTime - b.entryTime),
-    trades: states.flatMap(st => st.trades).sort((a, b) => a.exitTime - b.exitTime),
+    trades: states.flatMap(st => st.trades.map(t => ({ ...t, view: { symbol: st.rules.symbol } }))).sort((a, b) => a.exitTime - b.exitTime),
     signals: states.flatMap(st => st.signals).sort((a, b) => a.time - b.time),
     equity: equity.slice(-6000),
   };

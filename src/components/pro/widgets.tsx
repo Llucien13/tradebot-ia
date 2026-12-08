@@ -87,11 +87,11 @@ export function StrategyStats() {
   </Panel>;
 }
 
-type PositionView = { symbol: string; last: number | null; contract: number; fx: number | null; expiry: number };
-const viewOf = (state: GoldM15State, p: GoldM15State["positions"][number]): PositionView =>
+export type PositionView = { symbol: string; last: number | null; contract: number; fx: number | null; expiry: number };
+export const viewOf = (state: GoldM15State, p: GoldM15State["positions"][number]): PositionView =>
   (p as { view?: PositionView }).view ?? { symbol: state.rules.symbol, last: state.lastPrice?.price ?? null, contract: state.rules.reference.contractSize, fx: state.fx?.rate ?? null, expiry: state.rules.reference.expiryBars };
 
-function floating(state: GoldM15State, p: GoldM15State["positions"][number]) {
+export function floating(state: GoldM15State, p: GoldM15State["positions"][number]) {
   const v = viewOf(state, p);
   if (v.last == null || !v.fx) return null;
   return (v.last - p.entry) * p.side * v.contract * p.lots / v.fx;

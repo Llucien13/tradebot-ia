@@ -6,6 +6,7 @@ import { Empty, Panel, Row } from "@/components/pro/ui";
 import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
+import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -32,17 +33,23 @@ export function ProManual() {
   return <ManualTradesPanel />;
 }
 
+// Trading : disposition inspirée de MT5 (Observation du marché, graphique, Boîte à outils).
 export function ProTrading() {
-  const { slot } = useCloud();
+  const { slot, snapshot } = useCloud();
   return <>
-    <GoldChart height={460} />
+    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[250px_1fr] [&>*]:min-w-0">
+      <MarketWatch />
+      <GoldChart height={460} />
+    </div>
+    <Toolbox />
     {isAsiaSlot(slot) ? <AsiaTrialPanel compact /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : null}
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
+    {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
   </>;
 }
 
+// Positions : comme l'onglet Trade de l'appli MT5 (compte en haut, puis positions et historique).
 export function ProPositions() {
-  return <><PositionsList /><TradesList /></>;
+  return <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[300px_1fr] [&>*]:min-w-0"><AccountLine /><Toolbox withAccount={false} /></div>;
 }
 
 type JournalPayload = { direction?: string; side?: number; entry?: number; exit?: number; lots?: number; reason?: string; pnlEUR?: number; decision?: string; reasons?: string[] };

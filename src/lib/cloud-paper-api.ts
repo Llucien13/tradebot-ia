@@ -325,6 +325,16 @@ export async function readCloudMonitorJournal(session: CloudPaperSession, offset
 export type CloudMarketBar = [number, number, number, number, number];
 
 export type ChartSymbol = "XAU/USD" | "EUR/USD" | "USD/JPY" | "GBP/USD";
+export interface CloudQuote { symbol: string; last: number | null; change: number | null; changePct?: number | null; high: number | null; low: number | null; time: number | null }
+/** Observation du marché (façon MT5) : dernier prix et variation du jour des 4 marchés. */
+export async function readCloudQuotes(session: CloudPaperSession): Promise<CloudQuote[]> {
+  const response = await cloudRequest<unknown>("/api/cloud-paper/quotes", session);
+  const n = z.number().nullable();
+  const parsed = z.object({ quotes: z.array(z.object({ symbol: z.string(), last: n, change: n, changePct: n.optional(), high: n, low: n, time: n })) }).safeParse(response);
+  if (!parsed.success) throw new Error("Cours invalides.");
+  return parsed.data.quotes as CloudQuote[];
+}
+
 export async function readCloudMarket(session: CloudPaperSession, symbol: ChartSymbol = "XAU/USD") {
   const response = await cloudRequest<unknown>(`/api/cloud-paper/market?symbol=${encodeURIComponent(symbol)}`, session);
   const parsed = z.object({
