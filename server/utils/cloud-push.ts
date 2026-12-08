@@ -4,6 +4,7 @@ import { z } from "zod";
 import { serviceRequest } from "./cloud-paper";
 import { GOLD_SLOT_LABEL, GOLD_SLOT_SHORT, GOLD_SLOTS, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
 import { exitLabels } from "../../src/lib/pro/metrics";
+import { computeOverview, STRATEGY_ROWS, strategyOfSlot } from "../../src/lib/pro/overview";
 
 // Notifications Web Push (iPhone en application d'écran d'accueil, PC). PAPER uniquement, LIVE OFF.
 // La clé VAPID est dérivée côté serveur d'un secret déjà présent (VAPID_PRIVATE_KEY si défini,
@@ -230,32 +231,47 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
     const knownTrades = new Set(previous.trades.map(t => t.id));
     for (const t of next.trades.filter(trade => !knownTrades.has(trade.id))) { const k = `${strat}|${sym}|${t.id}`; symbolOf.set(k, sym); closes.set(k, [...(closes.get(k) ?? []), { slot, t }]); }
   }
+  // Notification courte : nom de la stratégie, montant du plus petit compte classique (20k en général), multiplicateur des autres tailles.
+  const pick = <T extends { slot: GoldSlot }>(group: T[]) => {
+    const info = group.map(g => ({ g, s: strategyOfSlot(g.slot) }));
+    const ref = info.filter(x => x.s && !x.s.inMix).sort((x, y) => x.s!.tier - y.s!.tier)[0] ?? info.sort((x, y) => (x.s?.tier ?? 0) - (y.s?.tier ?? 0))[0];
+    const tiers = [...new Set(info.filter(x => x.s && !x.s.inMix).map(x => x.s!.tier))].sort((x, y) => x - y);
+    return { ref: ref.g, name: ref.s?.def.short ?? marketName(ref.g.slot), tier: ref.s?.tier ?? 20000, tiers };
+  };
+  const scale = (tier: number, tiers: number[]) => tiers.filter(t => t !== tier).map(t => `×${t / tier} en ${t / 1000}k`).join(", ");
   for (const [id, group] of opens) {
-    const p = group[0].p;
+    const { ref, name } = pick(group); const p = ref.p, sym = symbolOf.get(id);
     messages.push({
-      title: `📈 Position ouverte · ${p.side === 1 ? "BUY" : "SELL"} ${marketName(symbolOf.get(id))}`,
-      body: `Entrée ${px(p.entry, symbolOf.get(id))} · SL ${px(p.sl, symbolOf.get(id))} · TP ${px(p.tp, symbolOf.get(id))} · ${group.map(g => `${label(g.slot)} ${g.p.lots} lot`).join(" · ")} (PAPER)`,
+      title: `📈 ${name} · ${p.side === 1 ? "achat" : "vente"}`,
+      body: `Entrée ${px(p.entry, sym)} · stop ${px(p.sl, sym)} · objectif ${px(p.tp, sym)} (PAPER)`,
       tag: `open-${id}`,
     });
   }
   for (const [id, group] of closes) {
-    const t = group[0].t;
-    const total = group.reduce((sum, g) => sum + g.t.pnlEUR, 0);
+    const { ref, name, tier, tiers } = pick(group); const t = ref.t, sym = symbolOf.get(id);
+    const others = scale(tier, tiers);
     messages.push({
-      title: `${total >= 0 ? "✅" : "❌"} Position clôturée · ${exitLabels[t.reason]}`,
-      body: `${t.side === 1 ? "BUY" : "SELL"} ${marketName(symbolOf.get(id))} ${px(t.entry, symbolOf.get(id))} → ${px(t.exit, symbolOf.get(id))} · ${group.map(g => `${label(g.slot)} ${eur(g.t.pnlEUR, true)}`).join(" · ")} (PAPER)`,
+      title: `${t.pnlEUR > 0 ? "✅" : "❌"} ${name} · ${eur(t.pnlEUR, true)}`,
+      body: `${t.side === 1 ? "Achat" : "Vente"} ${px(t.entry, sym)} → ${px(t.exit, sym)} · ${exitLabels[t.reason]} · compte ${tier / 1000}k${others ? ` (${others})` : ""} (PAPER)`,
       tag: `close-${id}`,
     });
   }
   for (const item of items) if (item.ftmo) messages.push(ftmoMessage(item.slot, item.ftmo));
-  if (summary) {
-    const today = parisKey(now);
-    const lines = items.map(({ slot, next }) => {
-      const trades = next.trades.filter(t => parisKey(t.exitTime) === today);
-      const pnl = trades.reduce((sum, t) => sum + t.pnlEUR, 0);
-      return `${label(slot)} ${eur(pnl, true)} (${trades.length} tr., total ${eur(next.balance - next.account.initialCapital, true)})`;
-    });
-    messages.push({ title: "📊 Résumé du jour", body: `${lines.join(" · ")} (PAPER)`, tag: `summary-${today}` });
-  }
+  if (summary) messages.push(overviewSummaryMessage(Object.fromEntries(items.map(i => [i.slot, { state: i.next, running: i.next.running }])), now));
   return messages;
+}
+
+/** Résumé du soir : une ligne par stratégie active aujourd'hui (comptes 20k), puis semaine et total. */
+export function overviewSummaryMessage(states: Partial<Record<GoldSlot, { state: GoldM15State; running: boolean } | null>>, now: number): PushMessage {
+  const tier = ([20000, 40000, 80000] as const).find(t => STRATEGY_ROWS.some(d => !d.variant && d.slots[t].every(s => states[s]))) ?? 20000;
+  const o = computeOverview(states, tier, now);
+  const active = o.rows.filter(r => !r.variant && r.configured && r.today !== 0);
+  const lines = active.length
+    ? active.map(r => `${r.today > 0 ? "✅" : "❌"} ${r.short} ${eur(r.today, true)}`)
+    : ["Aucun trade clôturé aujourd'hui"];
+  return {
+    title: `📊 Bilan du jour · ${eur(o.total.today, true)} (comptes ${tier / 1000}k)`,
+    body: `${lines.join("\n")}\nSemaine ${eur(o.total.week, true)} · Total ${eur(o.total.total, true)} · ${o.total.open} position${o.total.open > 1 ? "s" : ""} ouverte${o.total.open > 1 ? "s" : ""} (PAPER)`,
+    tag: `summary-${parisKey(now)}`,
+  };
 }

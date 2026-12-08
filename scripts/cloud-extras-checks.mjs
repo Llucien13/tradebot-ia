@@ -81,13 +81,13 @@ try {
     { slot: "main", previous: base, next: opened },
     { slot: "40k", previous: base, next: { ...base, positions: [pos40] } },
   ], false, T);
-  check(grouped.length === 1 && /20k 0.1 lot · 40k 0.2 lot · 80k 0.4 lot/.test(grouped[0].body), "Same signal on three accounts gives one notification listing each account's lots.");
+  check(grouped.length === 1 && grouped[0].title === "📈 Or M15 · achat" && /^Entrée .* · stop .* · objectif /.test(grouped[0].body) && !/lot/.test(grouped[0].body), "Same signal on three accounts gives one short notification named after the strategy.");
   const t40 = { ...trade, pnlEUR: 426.78 };
   const closedGroup = push.accountsCycleMessages([
     { slot: "main", previous: opened, next: closed },
     { slot: "40k", previous: { ...base, positions: [pos40] }, next: { ...base, trades: [t40], balance: 20426.78 } },
   ], true, T + 4 * 3600_000);
-  check(closedGroup.length === 2 && closedGroup[0].body.includes("20k +213,39 €") && closedGroup[0].body.includes("40k +426,78 €") && closedGroup[1].title.includes("Résumé"), "Grouped close lists P&L per account, then one combined daily summary.");
+  check(closedGroup.length === 2 && closedGroup[0].title === "✅ Or M15 · +213,39 €" && closedGroup[0].body.includes("compte 20k (×2 en 40k)") && closedGroup[1].title.startsWith("📊 Bilan du jour"), "Grouped close: one short line (20k amount, other sizes as multipliers), then the evening table summary.");
   check(push.accountsCycleMessages([{ slot: "main", previous: base, next: opened }], false, T)[0].body.includes("risque"), "Single 20k account keeps the detailed notification.");
 
   // Arrêt automatique FTMO et notifications associées.
@@ -154,7 +154,7 @@ try {
     { slot: "main", previous: base, next: opened },
     { slot: "eurusd-h4", previous: ss, next: { ...ss, positions: [eurPos] } },
   ], false, T);
-  check(mixed.length === 2 && mixed.some(m => m.title.includes("BUY or")) && mixed.some(m => m.title.includes("EUR/USD") && m.body.includes("1,08321")), "Gold and EUR/USD entries at the same instant stay separate notifications, EUR/USD priced with 5 decimals.");
+  check(mixed.length === 2 && mixed.some(m => m.title === "📈 Or M15 · achat") && mixed.some(m => m.title === "📈 EUR/USD H4 · achat" && m.body.includes("1,08321")), "Gold and EUR/USD entries at the same instant stay separate notifications, EUR/USD priced with 5 decimals.");
 
   // Comptes combinés Or + EUR/USD (vue additionnée).
   const combo = await vite.ssrLoadModule("/src/lib/pro/combo.ts");
@@ -187,6 +187,16 @@ try {
   const endT = realH1.at(-1).time + 3_600_000;
   const sA = swing.swingSignalsAllOffsets(realH1, cfgD, endT)[0], sB = swing.swingSignalsAllOffsets(withFlat, cfgD, endT)[0];
   check(withFlat.length > realH1.length && JSON.stringify(sA) === JSON.stringify(sB), "Gold H1 Donchian: flat weekend bars change neither signals nor stop distances.");
+
+  // Bilan par stratégie : une ligne par stratégie, variantes non additionnées.
+  const ov = await vite.ssrLoadModule("/src/lib/pro/overview.ts");
+  const nowO = Date.UTC(2026, 11, 8, 20, 0);
+  const mk = (pnls) => ({ ...closed, account: { ...closed.account, initialCapital: 20000 }, balance: 20000 + pnls.reduce((a, b) => a + b[1], 0), positions: [], trades: pnls.map(([t, p], i) => ({ ...(closed.trades[0] ?? {}), id: `t${i}`, exitTime: t, pnlEUR: p })) });
+  const stO = { main: { state: mk([[nowO - 3_600_000, 100]]), running: true }, "xau-h1": { state: mk([[Date.UTC(2026, 11, 7, 1, 45), -97]]), running: true }, "20k-075": { state: mk([[nowO - 3_600_000, 150]]), running: true } };
+  const o20 = ov.computeOverview(stO, 20000, nowO);
+  const rM = o20.rows.find(r => r.key === "gold-m15"), rH = o20.rows.find(r => r.key === "gold-h1");
+  check(rM.today === 100 && rM.wins === 1 && rH.today === 0 && rH.week === -97 && rH.losses === 1 && o20.total.today === 100 && o20.total.week === 3 && !o20.rows.find(r => r.key === "range-eurusd").configured, "Overview: today / week per strategy; 0.75 % variant not added to the total.");
+  check(ov.strategyOfSlot("mix20-eurusd").def.key === "range-eurusd" && ov.strategyOfSlot("mix20-eurusd").inMix && ov.strategyOfSlot("asia-gbpusd-80k").tier === 80000, "Overview: all-in-one sub-accounts map to their strategy.");
 
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {

@@ -17,6 +17,7 @@ const desktopLinks = [
   { to: "/journal", label: "Journal", icon: BookOpen },
   { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
   { to: "/mes-trades", label: "Mes trades", icon: NotebookPen },
+  { to: "/bilan", label: "Bilan", icon: BarChart3 },
   { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/strategie", label: "Stratégie", icon: Target },
   { to: "/parametres", label: "Paramètres", icon: Settings },

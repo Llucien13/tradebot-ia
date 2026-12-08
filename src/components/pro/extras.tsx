@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { Bell, BellOff, BellRing, Download, Flag, LineChart, Printer } from "lucide-react";
+import { BarChart3, Bell, BellOff, BellRing, Download, Flag, LineChart, Printer } from "lucide-react";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { toParisChartTime } from "@/lib/pro/candles";
 import { dateTime, exitLabels, money, parisDay, pct, price } from "@/lib/pro/metrics";
-import { cloudPushCommand, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
+import { cloudPushCommand, readCloudOverview, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
+import { TIERS, type Overview, type Tier } from "@/lib/pro/overview";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
 import type { GoldM15State } from "@/lib/paper/gold-m15-model";
 import { Panel, Pill } from "./ui";
@@ -188,6 +189,56 @@ export function ExportPanel() {
       <button onClick={() => window.print()} className="flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><Printer size={16} />PDF / Imprimer</button>
     </div>
     {gold?.trades.length ? <p className="mt-2 text-[11px] text-violet-200/50">Dernier trade : {dateTime(gold.trades[gold.trades.length - 1].exitTime)} · {price(gold.trades[gold.trades.length - 1].exit)}</p> : null}
+  </Panel>;
+}
+
+/* ───────────── Bilan par stratégie ───────────── */
+
+const signed = (v: number) => { const r = Math.round(v); return r === 0 ? "0 €" : `${r > 0 ? "+" : "−"}${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(Math.abs(r))} €`; };
+const tone = (v: number) => v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-violet-200/60";
+
+/** Tableau simple : une ligne par stratégie (aujourd'hui, semaine, total, gagnés / perdus), taille de compte au choix. */
+export function StrategyOverview({ full = false }: { full?: boolean }) {
+  const { session } = useCloud();
+  const [data, setData] = useState<Overview[] | null>(null);
+  const [tier, setTier] = useState<Tier>(20000);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!session) return;
+    let alive = true;
+    const load = () => readCloudOverview(session).then(d => { if (alive) { setData(d); setError(""); } }).catch(e => alive && setError(e instanceof Error ? e.message : "Bilan indisponible."));
+    void load(); const id = window.setInterval(load, 60_000);
+    return () => { alive = false; window.clearInterval(id); };
+  }, [session]);
+  const o = data?.find(x => x.tier === tier);
+  const rows = o?.rows.filter(r => r.configured && (full || !r.variant)) ?? [];
+  const main = rows.filter(r => !r.variant), variants = rows.filter(r => r.variant);
+  const Line = ({ label, r, bold = false }: { label: string; r: { today: number; week: number; total: number; wins: number; losses: number; open: number }; bold?: boolean }) =>
+    <tr className={`border-t border-violet-500/10 ${bold ? "font-semibold" : ""}`}>
+      <td className="py-2 pr-2 text-left text-white">{label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300" title="positions ouvertes">● {r.open}</span>}</td>
+      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.today)}`}>{signed(r.today)}</td>
+      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.week)}`}>{signed(r.week)}</td>
+      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.total)}`}>{signed(r.total)}</td>
+      <td className="py-2 pl-1 text-right tabular-nums text-violet-100/80">{r.wins}✅ {r.losses}❌</td>
+    </tr>;
+  return <Panel title="Bilan par stratégie" icon={BarChart3} action={
+    <div className="flex gap-1">{TIERS.map(t => <button key={t} onClick={() => setTier(t)} className={`min-h-8 rounded-lg px-2 text-xs ${t === tier ? "bg-violet-600/50 text-white" : "text-violet-200/70 hover:text-white"}`}>{t / 1000}k</button>)}</div>}>
+    {error && <p className="text-sm text-rose-300">{error}</p>}
+    {!error && !o && <p className="text-sm text-violet-100/60">Chargement…</p>}
+    {o && <div className="-mx-1 overflow-x-auto px-1">
+      <table className="w-full min-w-[330px] text-xs sm:text-sm">
+        <thead><tr className="text-[11px] uppercase tracking-wide text-violet-300/70">
+          <th className="pb-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="pb-1 text-right font-medium">Total</th><th className="pb-1 text-right font-medium">Trades</th>
+        </tr></thead>
+        <tbody>
+          {main.map(r => <Line key={r.key} label={r.short} r={r} />)}
+          <Line label="Total" r={o.total} bold />
+          {variants.length > 0 && <tr><td colSpan={5} className="pt-4 pb-1 text-[11px] uppercase tracking-wide text-violet-300/70">Variantes (mêmes signaux, non additionnées)</td></tr>}
+          {variants.map(r => <Line key={r.key} label={r.short} r={r} />)}
+        </tbody>
+      </table>
+      <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · gains et pertes réalisés (positions ouvertes non comptées) · ● = positions ouvertes. PAPER.</p>
+    </div>}
   </Panel>;
 }
 

@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
-import { Bell, BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
-import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
+import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
 import { isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
@@ -16,6 +16,7 @@ export function ProHome() {
   const { snapshot, slot } = useCloud();
   return <>
     <NotificationsBanner />
+    <StrategyOverview />
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
@@ -166,6 +167,10 @@ export function ProSettings() {
   </div>;
 }
 
+export function ProOverview() {
+  return <StrategyOverview full />;
+}
+
 export function ProNotifications() {
   return <NotificationHistory />;
 }
@@ -174,6 +179,7 @@ export function ProMore() {
   const items = [
     { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
+    { to: "/bilan", label: "Bilan par stratégie", icon: BarChart3 },
     { to: "/notifications", label: "Historique des notifications", icon: Bell },
     { to: "/strategie", label: "Stratégie", icon: Target },
     { to: "/parametres", label: "Paramètres", icon: Settings },

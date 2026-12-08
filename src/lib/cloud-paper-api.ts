@@ -3,6 +3,7 @@ import { z } from "zod";
 import { accountInputSchema, paperCapitalSchema, paperStateSchema } from "@/lib/paper/model";
 import { goldCapitalSchema, goldRulesSchema, goldSlotSchema, goldStateSchema, type GoldSlot } from "@/lib/paper/gold-m15-model";
 import { strategySchema } from "@/lib/strategies";
+import type { Overview } from "@/lib/pro/overview";
 import { cloudMonitorJournalSchema, cloudMonitorSnapshotSchema } from "@/lib/cloud-monitor-model";
 
 const setupSchema = z.object({
@@ -271,6 +272,15 @@ export async function readCloudPaperJournal(session: CloudPaperSession, account:
   }).safeParse(response);
   if (!parsed.success) throw new Error("Journal Cloud PAPER invalide.");
   return parsed.data.events;
+}
+
+/** Bilan par stratégie (20k, 40k, 80k). */
+export async function readCloudOverview(session: CloudPaperSession): Promise<Overview[]> {
+  const response = await cloudRequest<unknown>("/api/cloud-paper/overview", session);
+  const row = z.object({ key: z.string(), label: z.string(), short: z.string(), variant: z.boolean(), configured: z.boolean(), running: z.boolean(), today: z.number(), week: z.number(), total: z.number(), wins: z.number(), losses: z.number(), open: z.number() });
+  const parsed = z.object({ tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: row.pick({ today: true, week: true, total: true, wins: true, losses: true, open: true }) })) }).safeParse(response);
+  if (!parsed.success) throw new Error("Bilan invalide.");
+  return parsed.data.tiers as Overview[];
 }
 
 export interface CloudPushHistoryItem { id: number; title: string; body: string; tag: string | null; delivered: number; created_at: string }
