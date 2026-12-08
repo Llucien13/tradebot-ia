@@ -75,7 +75,7 @@ function Login() {
 }
 
 function Shell() {
-  const { session, checkingSession, error, notice, clearMessages, refresh, refreshing, logout, gold } = useCloud();
+  const { session, checkingSession, error, notice, clearMessages, refresh, refreshing, logout, gold, chartSymbol } = useCloud();
   const location = useLocation();
   if (!session) return checkingSession ? <div className="min-h-screen bg-[#0b0718]" /> : <Login />;
   const now = new Date().toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -89,7 +89,7 @@ function Shell() {
           <l.icon size={18} />{l.label}</NavLink>)}
       </nav>
       <div className="mt-auto space-y-2 rounded-xl border border-violet-500/15 bg-black/20 p-3 text-xs">
-        <p className="font-semibold">XAU/USD · GOLD M15</p>
+        <p className="font-semibold">{chartSymbol} · {gold?.rules.name ?? "Compte PAPER"}</p>
         <p className={gold?.running ? "text-emerald-400" : "text-amber-300"}>● {gold?.running ? "Système actif" : gold ? "Moteur arrêté" : "Compte non créé"}</p>
         <button onClick={() => void logout()} className="flex min-h-9 items-center gap-2 text-violet-200/70 hover:text-white"><LogOut size={14} />Se déconnecter</button>
       </div>
@@ -99,7 +99,7 @@ function Shell() {
       <header className="sticky top-0 z-10 border-b border-violet-500/10 bg-[#0b0718]/85 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="lg:hidden"><Logo /></div>
-          <div className="hidden lg:block"><h1 className="text-xl font-bold">TradeBot IA</h1><p className="text-xs text-violet-200/60">Système de trading automatisé · XAU/USD · PAPER</p></div>
+          <div className="hidden lg:block"><h1 className="text-xl font-bold">TradeBot IA</h1><p className="text-xs text-violet-200/60">Système de trading automatisé · or et forex · PAPER</p></div>
           <div className="flex items-center gap-2">
             <div className="hidden sm:block"><Badges /></div>
             <button onClick={() => void refresh()} aria-label="Actualiser" className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-500/20 text-violet-200 hover:bg-white/5"><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /></button>
@@ -119,7 +119,7 @@ function Shell() {
       {/* Barre d'état PC */}
       <footer className="fixed inset-x-0 bottom-0 z-10 hidden items-center gap-6 border-t border-violet-500/10 bg-[#0e0920]/95 px-6 py-2 text-xs text-violet-100/70 lg:left-60 lg:flex">
         <span className={`flex items-center gap-2 font-semibold ${gold?.running ? "text-emerald-400" : "text-amber-300"}`}><ShieldCheck size={14} />{gold?.running ? "MONITORING" : "EN PAUSE"}</span>
-        <span>Stratégie : GOLD M15 · 2,5R</span><span>Risque : 0,50 %</span>
+        <span>Stratégie : {gold?.rules.name ?? "—"}{gold ? ` · ${String(gold.rules.reference.takeProfitR).replace(".", ",")}R` : ""}</span><span>Risque : {gold ? `${gold.rules.reference.riskPercent.toFixed(2).replace(".", ",")} %` : "—"}</span>
         <span>PAPER : {money(gold?.balance ?? null)}</span><span>LIVE : <b className="text-rose-400">OFF</b></span>
         <span className="ml-auto flex items-center gap-1"><Clock size={13} />{now} (Paris)</span>
       </footer>

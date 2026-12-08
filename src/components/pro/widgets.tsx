@@ -85,9 +85,14 @@ export function StrategyStats() {
   </Panel>;
 }
 
+type PositionView = { symbol: string; last: number | null; contract: number; fx: number | null; expiry: number };
+const viewOf = (state: GoldM15State, p: GoldM15State["positions"][number]): PositionView =>
+  (p as { view?: PositionView }).view ?? { symbol: state.rules.symbol, last: state.lastPrice?.price ?? null, contract: state.rules.reference.contractSize, fx: state.fx?.rate ?? null, expiry: state.rules.reference.expiryBars };
+
 function floating(state: GoldM15State, p: GoldM15State["positions"][number]) {
-  if (!state.lastPrice || !state.fx) return null;
-  return (state.lastPrice.price - p.entry) * p.side * state.rules.reference.contractSize * p.lots / state.fx.rate;
+  const v = viewOf(state, p);
+  if (v.last == null || !v.fx) return null;
+  return (v.last - p.entry) * p.side * v.contract * p.lots / v.fx;
 }
 
 export function PositionsList() {
@@ -99,7 +104,7 @@ export function PositionsList() {
         const live = gold ? floating(gold, p) : null;
         return <div key={p.id} className="rounded-xl border border-white/5 bg-black/20 p-3 text-sm">
           <div className="flex items-center justify-between gap-2">
-            <span className="font-semibold text-white">XAU/USD <Pill tone={p.side === 1 ? "green" : "red"}>{p.side === 1 ? "BUY" : "SELL"}</Pill></span>
+            <span className="font-semibold text-white">{gold ? viewOf(gold, p).symbol : ""} <Pill tone={p.side === 1 ? "green" : "red"}>{p.side === 1 ? "BUY" : "SELL"}</Pill></span>
             <span className={`font-semibold tabular-nums ${live == null ? "text-violet-100/60" : live >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{live == null ? "N/A" : money(live, true)}</span>
           </div>
           <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-violet-100/70 sm:grid-cols-6">
@@ -108,7 +113,7 @@ export function PositionsList() {
             <span>TP<br /><b className="text-emerald-300 tabular-nums">{price(p.tp)}</b></span>
             <span>Volume<br /><b className="text-white">{p.lots} lot</b></span>
             <span>Risque<br /><b className="text-white">{money(p.riskEUR)}</b></span>
-            <span>Durée<br /><b className="text-white">{p.barsHeld}/32 M15</b></span>
+            <span>Durée<br /><b className="text-white">{p.barsHeld}/{gold ? viewOf(gold, p).expiry : "—"} M15</b></span>
           </div>
           <p className="mt-2 text-[11px] text-violet-200/50">Ouverte le {dateTime(p.entryTime)} · P&L latent estimé hors frais</p>
         </div>;

@@ -4,7 +4,8 @@ import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
 import { AsiaTrialPanel, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";
-import { isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
+import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
+import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
@@ -97,6 +98,10 @@ export function ProStrategy() {
   const r = (gold?.rules ?? GOLD_M15_RULES).reference;
   const o = (gold?.rules ?? GOLD_M15_RULES).cloudOverlay;
   const swing = isSwingSlot(slot), asia = isAsiaSlot(slot);
+  if (isComboSlot(slot)) return <Panel title={COMBO_LABEL[slot]} icon={Target}>
+    <p className="mb-3 text-sm text-violet-100/70">Compte combiné : les comptes ci-dessous sont additionnés comme un seul capital. Chaque stratégie garde ses propres règles ; choisissez son onglet pour voir son détail.</p>
+    {COMBO_SLOTS[slot].map(s => <Row key={s} label={GOLD_SLOT_LABEL[s]} value={`risque ${String(GOLD_SLOT_RISK[s]).replace(".", ",")} % par trade`} />)}
+  </Panel>;
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
     {asia ? <Panel title={`${gold?.rules.symbol ?? "Forex"} · cassure du range asiatique (essai)`} icon={Target}>
       <Row label="Range" value="plus haut / plus bas M15 de 00:00 à 07:00 UTC" />

@@ -12,8 +12,11 @@ import { Panel } from "./ui";
 const SYMBOL_NAME: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "USD/JPY": "Dollar / Yen", "GBP/USD": "Livre / Dollar" };
 
 export default function GoldChart({ height = 360, compact = false }: { height?: number; compact?: boolean }) {
-  const { market, marketError, gold } = useCloud();
-  const symbol = market?.symbol ?? gold?.rules.symbol ?? "XAU/USD";
+  const { market: loaded, marketError, gold, chartSymbol } = useCloud();
+  // Bougies d'un autre marché (changement de compte en cours) : jamais affichées sous le nom de ce compte.
+  const symbol = chartSymbol;
+  const market = loaded && loaded.symbol === symbol ? loaded : null;
+  const positionsHere = gold && gold.rules.symbol === symbol ? gold : null;
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -59,7 +62,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     s.ema20.setData(ema20.map(p => ({ time: at(p.time), value: p.value })));
     s.ema50.setData(ema50.map(p => ({ time: at(p.time), value: p.value })));
     for (const line of lines.current) s.candles.removePriceLine(line);
-    lines.current = (gold?.positions ?? []).flatMap(p => [
+    lines.current = (positionsHere?.positions ?? []).flatMap(p => [
       s.candles.createPriceLine({ price: p.entry, color: "#e9e5ff", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: `Entrée ${p.side === 1 ? "BUY" : "SELL"}` }),
       s.candles.createPriceLine({ price: p.sl, color: "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL" }),
       s.candles.createPriceLine({ price: p.tp, color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP" }),
@@ -75,17 +78,17 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
         return at(bars[lo].time);
       };
       const list: SeriesMarker<Time>[] = [];
-      for (const p of [...(gold?.trades ?? []), ...(gold?.positions ?? [])]) {
+      for (const p of [...(positionsHere?.trades ?? []), ...(positionsHere?.positions ?? [])]) {
         const time = snap(p.entryTime);
         if (time !== null) list.push({ time, position: p.side === 1 ? "belowBar" : "aboveBar", shape: p.side === 1 ? "arrowUp" : "arrowDown", color: p.side === 1 ? "#22c55e" : "#f43f5e", text: p.side === 1 ? "BUY" : "SELL" });
       }
-      for (const t of gold?.trades ?? []) {
+      for (const t of positionsHere?.trades ?? []) {
         const time = snap(t.exitTime);
         if (time !== null) list.push({ time, position: "inBar", shape: "circle", color: t.pnlEUR >= 0 ? "#34d399" : "#fb7185", text: `${t.pnlEUR >= 0 ? "+" : ""}${Math.round(t.pnlEUR)}€` });
       }
       markers.current.setMarkers(list.sort((a, b) => (a.time as number) - (b.time as number)));
     }
-  }, [symbol, bars, ema20, ema50, gold?.positions, gold?.trades]);
+  }, [symbol, bars, ema20, ema50, positionsHere?.positions, positionsHere?.trades]);
 
   // Vue par défaut : les dernières bougies seulement (zoom et défilement libres ensuite).
   useEffect(() => {
@@ -96,6 +99,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
   }, [timeframe, bars.length]);
 
   const change = last && prev ? last.close - prev.close : null;
+  const digits = symbol === "EUR/USD" || symbol === "GBP/USD" ? 5 : symbol === "USD/JPY" ? 3 : 2;
   return <Panel className="overflow-hidden">
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3">
@@ -103,7 +107,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
         <div>
           <p className="text-sm font-semibold text-white">{symbol} <span className="font-normal text-violet-200/60">· {SYMBOL_NAME[symbol]} · {timeframe}</span></p>
           <p className="text-lg font-semibold tabular-nums text-white">{price(last?.close)}
-            {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{change.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
+            {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{change.toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
           </p>
         </div>
       </div>
@@ -119,7 +123,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     <div className="relative" style={{ height }}>
       <div ref={box} className="absolute inset-0" />
       {!bars.length && <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-xs text-violet-100/60">
-        {marketError || "Aucune bougie enregistrée pour l’instant. Le graphique se remplit au prochain cycle du moteur (toutes les 15 min), dès que le compte PAPER existe."}
+        {marketError || (loaded === null || loaded.symbol !== symbol ? `Chargement du graphique ${symbol}…` : "Aucune bougie enregistrée pour l’instant. Le graphique se remplit au prochain cycle du moteur (toutes les 15 min).")}
       </div>}
     </div>
     <p className="mt-2 text-[11px] text-violet-200/50">Source : Twelve Data, bougies enregistrées par le moteur · dernière bougie M15 {dateTime(market?.lastBar)} · heure de Paris · mise à jour toutes les 15 min</p>

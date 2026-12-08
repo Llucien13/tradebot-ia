@@ -16,13 +16,22 @@ import {
   type CloudPaperSession,
   type CloudPaperSnapshot,
 } from "@/lib/cloud-paper-api";
-import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, goldCapitalSchema, goldSlotSchema, isGoldM15State, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { ASIA_SLOTS, GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, goldCapitalSchema, goldSlotSchema, isGoldM15State, SWING_SLOTS, type GoldM15State } from "@/lib/paper/gold-m15-model";
+import { SWING_CONFIGS } from "@/lib/paper/swing-pullback";
+import { ASIA_CONFIGS } from "@/lib/paper/asian-range";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot, mergeJournals, mergeSnapshots, type ViewSlot } from "@/lib/pro/combo";
 
 // Source unique de l'application Monitoring PRO : le compte PAPER Cloud GOLD M15 (Supabase).
 // PAPER uniquement, LIVE OFF : aucune action ici ne peut atteindre un broker.
 
 export type CloudJournalEvent = Awaited<ReturnType<typeof readCloudPaperJournal>>[number];
+/** Marché affiché pour un compte : forex pour les comptes EUR/USD H4 et range, or pour les autres (combinés compris). */
+export function symbolOfSlot(slot: ViewSlot): ChartSymbol {
+  if (isComboSlot(slot)) return "XAU/USD";
+  const sid = SWING_SLOTS[slot], aid = ASIA_SLOTS[slot];
+  return (sid ? SWING_CONFIGS[sid].symbol : aid ? ASIA_CONFIGS[aid].symbol : "XAU/USD") as ChartSymbol;
+}
+
 export interface CloudMarket { symbol: ChartSymbol; candles: CloudMarketBar[]; lastBar: string | null; updatedAt: string | null }
 
 interface CloudValue {
@@ -32,6 +41,7 @@ interface CloudValue {
   gold: GoldM15State | null;
   journal: CloudJournalEvent[];
   market: CloudMarket | null;
+  chartSymbol: ChartSymbol;
   /** Compte affiché : 20k (« main »), 40k ou 80k. */
   slot: ViewSlot;
   setSlot: (slot: ViewSlot) => void;
@@ -122,7 +132,8 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   }, [expire, slot]);
 
   // Graphique du marché du compte affiché (or, EUR/USD, USD/JPY ou GBP/USD).
-  const chartSymbol: ChartSymbol = (snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state.rules.symbol : "XAU/USD") as ChartSymbol;
+  // Connu dès le changement de compte (sans attendre son état) : pas d'ancien graphique sous un mauvais nom.
+  const chartSymbol: ChartSymbol = symbolOfSlot(slot);
   const marketCache = useRef(new Map<ChartSymbol, CloudMarket>());
   const chartSymbolRef = useRef(chartSymbol);
   chartSymbolRef.current = chartSymbol;
@@ -173,7 +184,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
   }, [expire]);
 
   const value = useMemo<CloudValue>(() => ({
-    checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, slot, accounts,
+    checkingSession, session, snapshot, journal, market, chartSymbol, marketError, error, notice, busy, refreshing, slot, accounts,
     setSlot: next => {
       if (next === slot) return;
       try { window.localStorage.setItem(SLOT_KEY, next); } catch { /* préférence facultative */ }
@@ -221,7 +232,7 @@ export function CloudProvider({ children }: { children: ReactNode }) {
       await loadState(session);
     }, "Commande refusée."),
     clearMessages: () => { setError(""); setNotice(""); },
-  }), [checkingSession, session, snapshot, journal, market, marketError, error, notice, busy, refreshing, slot, accounts, run, loadState, loadMarket]);
+  }), [checkingSession, session, snapshot, journal, market, chartSymbol, marketError, error, notice, busy, refreshing, slot, accounts, run, loadState, loadMarket]);
 
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
