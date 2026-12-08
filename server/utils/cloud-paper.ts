@@ -173,9 +173,11 @@ export async function serviceRequest<T>(settings: CloudConfig, path: string, ini
     });
   }
   const prefer = new Headers(init?.headers).get("Prefer") ?? "";
-  if (response.status === 204 || (response.status === 201 && prefer.includes("return=minimal"))) return undefined as T;
+  // return=minimal : PostgREST répond 201 (insertion) ou 200 (fusion d'un doublon) sans corps.
+  if (response.status === 204 || ((response.status === 201 || response.status === 200) && prefer.includes("return=minimal"))) return undefined as T;
   try {
-    return await response.json() as T;
+    const text = await response.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   } catch {
     throw createError({ statusCode: 502, statusMessage: "Réponse du stockage Cloud PAPER invalide." });
   }
