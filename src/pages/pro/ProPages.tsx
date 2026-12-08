@@ -8,6 +8,7 @@ import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
+import { slotTitle } from "@/lib/pro/nav";
 import { GOLD_M15_RULES } from "@/lib/paper/gold-m15-model";
 import { dateTime, money, pct } from "@/lib/pro/metrics";
 
@@ -18,14 +19,11 @@ export function ProHome() {
   return <>
     <NotificationsBanner />
     <StrategyOverview />
+    <h2 id="detail" className="scroll-mt-28 pt-2 text-sm font-semibold text-violet-200">Détail · {slotTitle(slot)}</h2>
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
-    <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
-      <GoldChart height={340} />
-      <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
-    </div>
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><TradesList limit={6} /></div>
+    <GoldChart height={340} />
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><TradesList limit={5} /></div>
   </>;
 }
 
@@ -167,14 +165,15 @@ export function ProSettings() {
       <Row label="Mode" value="PAPER · LIVE OFF" />
       <button onClick={() => void logout()} className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><LogOut size={16} />Se déconnecter</button>
     </Panel>
-    <Panel title="Installer l’application" icon={ScrollText} className="lg:col-span-2">
+    <SystemStatus />
+    <Panel title="Installer l’application" icon={ScrollText}>
       <p className="text-sm text-violet-100/70"><b className="text-white">iPhone :</b> ouvrez ce site dans Safari, bouton Partager, puis « Sur l’écran d’accueil ». <b className="text-white">PC :</b> la même adresse dans le navigateur, ou l’application Windows.</p>
     </Panel>
   </div>;
 }
 
 export function ProOverview() {
-  return <StrategyOverview full />;
+  return <StrategyOverview />;
 }
 
 export function ProNotifications() {
@@ -185,7 +184,6 @@ export function ProMore() {
   const items = [
     { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
-    { to: "/bilan", label: "Bilan par stratégie", icon: BarChart3 },
     { to: "/notifications", label: "Historique des notifications", icon: Bell },
     { to: "/strategie", label: "Stratégie", icon: Target },
     { to: "/parametres", label: "Paramètres", icon: Settings },
@@ -193,5 +191,5 @@ export function ProMore() {
   return <><Panel title="Plus">
     {items.map(i => <Link key={i.to} to={i.to} className="flex min-h-12 items-center justify-between border-b border-white/5 text-sm last:border-0">
       <span className="flex items-center gap-3"><i.icon size={18} className="text-violet-300" />{i.label}</span><ChevronRight size={16} className="text-violet-300/60" /></Link>)}
-  </Panel><SystemStatus /></>;
+  </Panel></>;
 }

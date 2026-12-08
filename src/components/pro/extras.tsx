@@ -1,11 +1,14 @@
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
-import { BarChart3, Bell, BellOff, BellRing, Download, Flag, LineChart, Printer } from "lucide-react";
+import { BarChart3, Bell, BellOff, BellRing, ChevronDown, Download, Flag, LineChart, Printer } from "lucide-react";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { toParisChartTime } from "@/lib/pro/candles";
 import { dateTime, exitLabels, money, parisDay, pct, price } from "@/lib/pro/metrics";
 import { cloudPushCommand, readCloudOverview, readCloudPushHistory, type CloudPushHistoryItem } from "@/lib/cloud-paper-api";
-import { TIERS, type Overview, type Tier } from "@/lib/pro/overview";
+import type { Overview } from "@/lib/pro/overview";
+import { navOf, OVERVIEW_NAV, slotFor, tierOfSlot, type NavKey } from "@/lib/pro/nav";
+import { SizePicker } from "./widgets";
 import { currentSubscription, disablePush, enablePush, pushSupport } from "@/lib/pro/push";
 import type { GoldM15State } from "@/lib/paper/gold-m15-model";
 import { Panel, Pill } from "./ui";
@@ -195,14 +198,23 @@ export function ExportPanel() {
 /* ───────────── Bilan par stratégie ───────────── */
 
 const signed = (v: number) => { const r = Math.round(v); return r === 0 ? "0 €" : `${r > 0 ? "+" : "−"}${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(Math.abs(r))} €`; };
+/** Montant sans symbole (tableau compact sur iPhone). */
+const amount = (v: number) => { const r = Math.round(v); return r === 0 ? "0" : `${r > 0 ? "+" : "−"}${new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 0 }).format(Math.abs(r))}`; };
 const tone = (v: number) => v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-violet-200/60";
 
 /** Tableau simple : une ligne par stratégie (aujourd'hui, semaine, total, gagnés / perdus), taille de compte au choix. */
-export function StrategyOverview({ full = false }: { full?: boolean }) {
-  const { session } = useCloud();
+type Sums = { today: number; week: number; total: number; wins: number; losses: number; open: number };
+const ZERO: Sums = { today: 0, week: 0, total: 0, wins: 0, losses: 0, open: 0 };
+const addRows = (rows: Sums[]): Sums => rows.reduce((s, r) => ({ today: s.today + r.today, week: s.week + r.week, total: s.total + r.total, wins: s.wins + r.wins, losses: s.losses + r.losses, open: s.open + r.open }), ZERO);
+const RANGE_KEYS = ["range-usdjpy", "range-gbpusd", "range-eurusd"];
+
+/** Accueil : bilan par stratégie. Toucher une ligne affiche ce compte juste en dessous. */
+export function StrategyOverview() {
+  const { session, slot, setSlot } = useCloud();
   const [data, setData] = useState<Overview[] | null>(null);
-  const [tier, setTier] = useState<Tier>(20000);
   const [error, setError] = useState("");
+  const nav = navOf(slot), tier = tierOfSlot(slot);
+  const [rangeOpen, setRangeOpen] = useState(nav?.def.key === "range");
   useEffect(() => {
     if (!session) return;
     let alive = true;
@@ -211,33 +223,50 @@ export function StrategyOverview({ full = false }: { full?: boolean }) {
     return () => { alive = false; window.clearInterval(id); };
   }, [session]);
   const o = data?.find(x => x.tier === tier);
-  const rows = o?.rows.filter(r => r.configured && (full || !r.variant)) ?? [];
-  const main = rows.filter(r => !r.variant), variants = rows.filter(r => r.variant);
-  const Line = ({ label, r, bold = false }: { label: string; r: { today: number; week: number; total: number; wins: number; losses: number; open: number }; bold?: boolean }) =>
-    <tr className={`border-t border-violet-500/10 ${bold ? "font-semibold" : ""}`}>
-      <td className="py-2 pr-2 text-left text-white">{label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300" title="positions ouvertes">● {r.open}</span>}</td>
-      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.today)}`}>{signed(r.today)}</td>
-      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.week)}`}>{signed(r.week)}</td>
-      <td className={`py-2 px-1 text-right tabular-nums ${tone(r.total)}`}>{signed(r.total)}</td>
-      <td className="py-2 pl-1 text-right tabular-nums text-violet-100/80">{r.wins}✅ {r.losses}❌</td>
+  const byKey = new Map((o?.rows ?? []).filter(r => r.configured).map(r => [r.key, r]));
+  const pick = (key: NavKey, index = 0) => {
+    setSlot(slotFor(key, tier, index));
+    // Sur iPhone, descendre jusqu’au détail s’il n’est pas visible.
+    requestAnimationFrame(() => { const el = document.getElementById("detail"); if (el && el.getBoundingClientRect().top > window.innerHeight - 80) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  };
+  const Line = ({ label, r, on = false, bold = false, sub = false, onPick, extra }: { label: string; r: Sums; on?: boolean; bold?: boolean; sub?: boolean; onPick?: () => void; extra?: ReactNode }) =>
+    <tr onClick={onPick} onKeyDown={e => { if (onPick && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onPick(); } }} tabIndex={onPick ? 0 : undefined} role={onPick ? "button" : undefined} aria-pressed={onPick ? on : undefined}
+      className={`border-t border-violet-500/10 ${bold ? "font-semibold" : ""} ${onPick ? "cursor-pointer hover:bg-white/[0.03]" : ""} ${on ? "bg-violet-600/20" : ""}`}>
+      <td className={`py-2 pr-2 text-left text-white ${sub ? "pl-4 text-violet-100/80" : "pl-1"}`}>
+        <span className="flex items-center gap-1">{on && <span className="h-3.5 w-0.5 rounded bg-violet-400" />}{extra}{label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300" title="positions ouvertes">● {r.open}</span>}</span>
+      </td>
+      <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.today)}`}>{amount(r.today)}</td>
+      <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.week)}`}>{amount(r.week)}</td>
+      <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(r.total)}`}>{amount(r.total)}</td>
+      <td className="py-2 pl-1 pr-1 text-right whitespace-nowrap tabular-nums text-violet-100/80">{r.wins}✅ {r.losses}❌</td>
     </tr>;
-  return <Panel title="Bilan par stratégie" icon={BarChart3} action={
-    <div className="flex gap-1">{TIERS.map(t => <button key={t} onClick={() => setTier(t)} className={`min-h-8 rounded-lg px-2 text-xs ${t === tier ? "bg-violet-600/50 text-white" : "text-violet-200/70 hover:text-white"}`}>{t / 1000}k</button>)}</div>}>
+  const simple = (key: string, label: string) => { const r = byKey.get(key); if (!r) return null; const [k] = OVERVIEW_NAV[key]; return <Line key={key} label={label} r={r} on={nav?.def.key === k} onPick={() => pick(k)} />; };
+  const ranges = RANGE_KEYS.map(k => byKey.get(k)).filter((r): r is NonNullable<typeof r> => !!r);
+  const main = [byKey.get("gold-m15"), byKey.get("gold-h1"), byKey.get("eurusd-h4"), ...ranges].filter((r): r is NonNullable<typeof r> => !!r);
+  const variants = ["gold-m15-075", "mix"].some(k => byKey.has(k));
+  return <Panel title="Bilan par stratégie" icon={BarChart3} action={<SizePicker tier={tier} onPick={t => setSlot(nav ? slotFor(nav.def.key, t, nav.index) : slotFor("gold-m15", t))} />}>
     {error && <p className="text-sm text-rose-300">{error}</p>}
     {!error && !o && <p className="text-sm text-violet-100/60">Chargement…</p>}
     {o && <div className="-mx-1 overflow-x-auto px-1">
       <table className="w-full min-w-[330px] text-xs sm:text-sm">
         <thead><tr className="text-[11px] uppercase tracking-wide text-violet-300/70">
-          <th className="pb-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="pb-1 text-right font-medium">Total</th><th className="pb-1 text-right font-medium">Trades</th>
+          <th className="pb-1 pl-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="pb-1 text-right font-medium">Total €</th><th className="pb-1 pr-1 text-right font-medium">Trades</th>
         </tr></thead>
         <tbody>
-          {main.map(r => <Line key={r.key} label={r.short} r={r} />)}
-          <Line label="Total" r={o.total} bold />
-          {variants.length > 0 && <tr><td colSpan={5} className="pt-4 pb-1 text-[11px] uppercase tracking-wide text-violet-300/70">Variantes (mêmes signaux, non additionnées)</td></tr>}
-          {variants.map(r => <Line key={r.key} label={r.short} r={r} />)}
+          {simple("gold-m15", "Or M15")}
+          {simple("gold-h1", "Or H1")}
+          {simple("eurusd-h4", "EUR/USD H4")}
+          {ranges.length > 0 && <Line label="Range asiatique" r={addRows(ranges)} on={nav?.def.key === "range" && !rangeOpen}
+            extra={<ChevronDown size={14} className={`text-violet-300 transition ${rangeOpen ? "" : "-rotate-90"}`} />}
+            onPick={() => { if (!rangeOpen) pick("range", nav?.def.key === "range" ? nav.index : 0); setRangeOpen(!rangeOpen); }} />}
+          {rangeOpen && RANGE_KEYS.map((k, i) => { const r = byKey.get(k); return r ? <Line key={k} sub label={["USD/JPY", "GBP/USD", "EUR/USD"][i]} r={r} on={nav?.def.key === "range" && nav.index === i} onPick={() => pick("range", i)} /> : null; })}
+          <Line label="Total" r={addRows(main)} bold />
+          {variants && <tr><td colSpan={5} className="pt-4 pb-1 pl-1 text-[11px] uppercase tracking-wide text-violet-300/70">Variantes (non additionnées)</td></tr>}
+          {simple("gold-m15-075", "Or M15 0,75 %")}
+          {simple("mix", "Tout-en-un")}
         </tbody>
       </table>
-      <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · gains et pertes réalisés (positions ouvertes non comptées) · ● = positions ouvertes. PAPER.</p>
+      <p className="mt-2 text-[11px] text-violet-200/50">Comptes {tier / 1000}k · montants en € · touchez une ligne pour voir son détail · gains et pertes réalisés · ● = positions ouvertes. PAPER.</p>
     </div>}
   </Panel>;
 }

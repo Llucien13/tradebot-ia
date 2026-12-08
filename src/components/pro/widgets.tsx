@@ -6,6 +6,8 @@ import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, GOLD_SLOT_RISK, type GoldM15State, 
 import { ftmoChallenge } from "@/lib/pro/ftmo";
 import { COMBO_LABEL, COMBO_SLOTS, comboSummary, isComboSlot, type ViewSlot } from "@/lib/pro/combo";
 import { useCloud } from "@/lib/pro/cloud-context";
+import { NAV, navOf, slotFor, tierOfSlot } from "@/lib/pro/nav";
+import { TIERS, type Tier } from "@/lib/pro/overview";
 import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
 import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
 
@@ -229,55 +231,46 @@ export function MonthCalendar() {
   </Panel>;
 }
 
-/** Choix du compte affiché : onglet de stratégie, puis les 3 comptes de cette stratégie. */
-const SWITCHER_GROUPS: [string, ViewSlot[]][] = [
-  ["Or 0,5 %", ["main", "40k", "80k"]],
-  ["Or 0,75 %", ["20k-075", "40k-075", "80k-075"]],
-  ["Or H1", ["xau-h1", "xau-h1-40k", "xau-h1-80k"]],
-  ["EUR/USD H4", ["eurusd-h4", "eurusd-h4-40k", "eurusd-h4-80k"]],
-  ["Range USD/JPY", ["asia-usdjpy", "asia-usdjpy-40k", "asia-usdjpy-80k"]],
-  ["Range GBP/USD", ["asia-gbpusd", "asia-gbpusd-40k", "asia-gbpusd-80k"]],
-  ["Range EUR/USD", ["asia-eurusd", "asia-eurusd-40k", "asia-eurusd-80k"]],
-  ["Or + EUR/USD", ["combo-20k", "combo-40k", "combo-80k"]],
-  ["Tout-en-un", ["combo-mix20", "combo-mix40", "combo-mix"]],
-];
+/** Choix de la taille de compte (20k / 40k / 80k), commun à toute l'appli. */
+export function SizePicker({ tier, onPick }: { tier: Tier; onPick: (t: Tier) => void }) {
+  return <div role="tablist" aria-label="Taille du compte" className="flex shrink-0 rounded-full border border-violet-500/20 bg-[#15102a]/90 p-0.5">
+    {TIERS.map(t => <button key={t} role="tab" aria-selected={t === tier} onClick={() => onPick(t)}
+      className={`min-h-9 rounded-full px-2.5 text-xs font-medium transition ${t === tier ? "bg-violet-600/70 text-white" : "text-violet-200/70 hover:text-white"}`}>{t / 1000}k</button>)}
+  </div>;
+}
 
+/** Choix du compte affiché : une stratégie (même taille partout), puis la paire pour le range asiatique. */
 export function AccountSwitcher() {
   const { slot, setSlot, accounts } = useCloud();
-  const current = Math.max(0, SWITCHER_GROUPS.findIndex(([, slots]) => slots.includes(slot)));
-  const [group, setGroup] = useState(current);
-  useEffect(() => setGroup(current), [current]);
+  const nav = navOf(slot), tier = tierOfSlot(slot);
   const summary = (s: ViewSlot) => isComboSlot(s) ? comboSummary(s, accounts) : accounts.find(item => item.slot === s);
-  const groupPnl = (slots: ViewSlot[]) => slots.reduce<number | null>((sum, s) => { const a = summary(s); return a?.configured && a.equity != null ? (sum ?? 0) + a.equity - a.capital : sum; }, null);
+  const pnlOf = (slots: ViewSlot[]) => slots.reduce<number | null>((sum, s) => { const a = summary(s); return a?.configured && a.equity != null ? (sum ?? 0) + a.equity - a.capital : sum; }, null);
+  const tone = (v: number | null) => v == null ? "text-violet-200/50" : v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-violet-200/70";
   return <div className="space-y-2">
-    <div role="tablist" aria-label="Stratégie" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {SWITCHER_GROUPS.map(([caption, slots], i) => {
-        const on = i === group, running = slots.some(s => summary(s)?.running), pnl = slots.some(isComboSlot) ? null : groupPnl(slots);
-        // Toucher une stratégie affiche aussitôt son compte de même taille (20k / 40k / 80k) : la page change tout de suite.
-        const pickSlot = () => { const pos = SWITCHER_GROUPS[current][1].indexOf(slot); setGroup(i); setSlot(slots[Math.min(Math.max(pos, 0), slots.length - 1)]); };
-        return <button key={caption} role="tab" aria-selected={on} onClick={pickSlot}
-          className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${on ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 bg-[#15102a]/90 text-violet-100/70 hover:border-violet-400/40"}`}>
-          {running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{caption}
-          {pnl != null && pnl !== 0 && <span className={`tabular-nums ${pnl > 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(pnl, true)}</span>}
+    <div className="flex items-center gap-2">
+      <div role="tablist" aria-label="Stratégie" className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {NAV.map(d => {
+          const on = nav?.def.key === d.key, slots = d.slots[tier];
+          const running = slots.some(s => summary(s)?.running), pnl = pnlOf(slots);
+          return <button key={d.key} role="tab" aria-selected={on} onClick={() => setSlot(slotFor(d.key, tier, on ? nav!.index : 0))}
+            className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${on ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 bg-[#15102a]/90 text-violet-100/70 hover:border-violet-400/40"}`}>
+            {running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{d.label}
+            {pnl != null && pnl !== 0 && <span className={`tabular-nums ${tone(pnl)}`}>{money(pnl, true)}</span>}
+          </button>;
+        })}
+      </div>
+      <SizePicker tier={tier} onPick={t => setSlot(nav ? slotFor(nav.def.key, t, nav.index) : slotFor("gold-m15", t))} />
+    </div>
+    {nav?.def.pairs && <div role="tablist" aria-label="Paire du range asiatique" className="grid grid-cols-3 gap-1.5">
+      {nav.def.pairs.map((pair, i) => {
+        const s = nav.def.slots[tier][i], a = summary(s), pnl = pnlOf([s]), on = i === nav.index;
+        return <button key={pair} role="tab" aria-selected={on} onClick={() => setSlot(s)}
+          className={`min-h-10 rounded-xl border px-1 py-1 text-center transition ${on ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
+          <span className="flex items-center justify-center gap-1 text-xs font-semibold text-white">{a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />}{pair}</span>
+          <span className={`block text-[10px] tabular-nums ${tone(pnl)}`}>{!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}</span>
         </button>;
       })}
-    </div>
-    <div role="tablist" aria-label="Compte PAPER affiché" className={`grid gap-1.5 ${SWITCHER_GROUPS[group][1].length === 1 ? "grid-cols-1" : "grid-cols-3"}`}>
-      {SWITCHER_GROUPS[group][1].map(s => {
-        const a = summary(s);
-        const pnl = a?.configured && a.equity != null ? a.equity - a.capital : null;
-        const active = s === slot;
-        return <button key={s} role="tab" aria-selected={active} aria-label={`Compte ${isComboSlot(s) ? COMBO_LABEL[s] : GOLD_SLOT_LABEL[s]}`} onClick={() => setSlot(s)}
-          className={`min-h-12 rounded-xl border px-1 py-1.5 text-center transition ${active ? "border-violet-400 bg-violet-600/30" : "border-violet-500/15 bg-[#15102a]/90 hover:border-violet-400/40"}`}>
-          <span className="flex items-center justify-center gap-1 text-[13px] font-semibold text-white">
-            {a?.running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{`${GOLD_SLOT_CAPITAL[isComboSlot(s) ? COMBO_SLOTS[s][0] : s] / 1000}k`}
-          </span>
-          <span className={`block text-[10px] tabular-nums ${pnl == null ? "text-violet-200/50" : pnl > 0 ? "text-emerald-400" : pnl < 0 ? "text-rose-400" : "text-violet-200/70"}`}>
-            {!a ? "…" : !a.configured ? "À créer" : money(pnl ?? 0, true)}
-          </span>
-        </button>;
-      })}
-    </div>
+    </div>}
   </div>;
 }
 
