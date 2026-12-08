@@ -106,7 +106,7 @@ export function goldMetrics(state: GoldM15State, now = Date.now()): GoldMetrics 
 }
 
 export const exitLabels: Record<GoldTrade["reason"], string> = {
-  SL: "Stop-loss", SL_GAP: "Stop-loss (gap)", TP: "Take-profit", TP_GAP: "Take-profit (gap)", TIME: "Expiration 32 bougies", WEEKEND_CLOSE: "Clôture week-end",
+  SL: "Stop-loss", SL_GAP: "Stop-loss (gap)", TP: "Take-profit", TP_GAP: "Take-profit (gap)", TIME: "Durée maximale atteinte", WEEKEND_CLOSE: "Clôture week-end",
 };
 
 export const money = (value: number | null | undefined, signed = false) => value == null || !Number.isFinite(value)
