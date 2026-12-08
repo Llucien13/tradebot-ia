@@ -248,7 +248,9 @@ export function AccountSwitcher() {
     <div role="tablist" aria-label="Stratégie" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {SWITCHER_GROUPS.map(([caption, slots], i) => {
         const on = i === group, running = slots.some(s => summary(s)?.running), pnl = slots.some(isComboSlot) ? null : groupPnl(slots);
-        return <button key={caption} role="tab" aria-selected={on} onClick={() => setGroup(i)}
+        // Toucher une stratégie affiche aussitôt son compte de même taille (20k / 40k / 80k) : la page change tout de suite.
+        const pickSlot = () => { const pos = SWITCHER_GROUPS[current][1].indexOf(slot); setGroup(i); setSlot(slots[Math.min(Math.max(pos, 0), slots.length - 1)]); };
+        return <button key={caption} role="tab" aria-selected={on} onClick={pickSlot}
           className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition ${on ? "border-violet-400 bg-violet-600/40 text-white" : "border-violet-500/20 bg-[#15102a]/90 text-violet-100/70 hover:border-violet-400/40"}`}>
           {running && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="en marche" />}{caption}
           {pnl != null && pnl !== 0 && <span className={`tabular-nums ${pnl > 0 ? "text-emerald-400" : "text-rose-400"}`}>{money(pnl, true)}</span>}
