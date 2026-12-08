@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  type ChartSymbol,
   clearCloudPaperSession,
   readCloudAccounts,
   readCloudMarket,
@@ -22,7 +23,7 @@ import { COMBO_LABEL, COMBO_SLOTS, isComboSlot, mergeJournals, mergeSnapshots, t
 // PAPER uniquement, LIVE OFF : aucune action ici ne peut atteindre un broker.
 
 export type CloudJournalEvent = Awaited<ReturnType<typeof readCloudPaperJournal>>[number];
-export interface CloudMarket { candles: CloudMarketBar[]; lastBar: string | null; updatedAt: string | null }
+export interface CloudMarket { symbol: ChartSymbol; candles: CloudMarketBar[]; lastBar: string | null; updatedAt: string | null }
 
 interface CloudValue {
   checkingSession: boolean;
@@ -120,15 +121,24 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     }
   }, [expire, slot]);
 
+  // Graphique du marché du compte affiché (or, EUR/USD, USD/JPY ou GBP/USD).
+  const chartSymbol: ChartSymbol = (snapshot?.state && isGoldM15State(snapshot.state) ? snapshot.state.rules.symbol : "XAU/USD") as ChartSymbol;
+  const marketCache = useRef(new Map<ChartSymbol, CloudMarket>());
+  const chartSymbolRef = useRef(chartSymbol);
+  chartSymbolRef.current = chartSymbol;
   const loadMarket = useCallback(async (active: CloudPaperSession) => {
+    const asked = chartSymbol;
     try {
-      setMarket(await readCloudMarket(active));
+      const next = await readCloudMarket(active, asked);
+      marketCache.current.set(asked, next);
+      if (chartSymbolRef.current === asked) setMarket(next);
       setMarketError("");
     } catch (reason) {
-      setMarketError(message(reason, "Bougies XAU/USD indisponibles."));
+      setMarketError(message(reason, `Bougies ${asked} indisponibles.`));
       expire(reason);
     }
-  }, [expire]);
+  }, [expire, chartSymbol]);
+  useEffect(() => { setMarket(marketCache.current.get(chartSymbol) ?? null); setMarketError(""); }, [chartSymbol]);
 
   useEffect(() => {
     let alive = true;

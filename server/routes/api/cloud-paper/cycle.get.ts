@@ -16,7 +16,7 @@ import { mergeStates } from "../../../../src/lib/pro/combo";
 import { ASIA_CONFIGS, asianRangeSeries, quoteToEurBars } from "../../../../src/lib/paper/asian-range";
 import type { GoldM15Feed } from "../../../../src/lib/paper/gold-m15-engine";
 import { SWING_CONFIGS, swingSeriesForM15, swingSignalsAllOffsets } from "../../../../src/lib/paper/swing-pullback";
-import { saveGoldMarket } from "../../../utils/cloud-paper-market";
+import { saveGoldMarket, saveMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, isDailySummaryCycle, overviewSummaryMessage, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 import type { GoldM15State, GoldSlot } from "../../../../src/lib/paper/gold-m15-model";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
@@ -48,6 +48,8 @@ export default defineHandler(async event => {
     const feed = await getGoldM15Feed(getTwelveDataApiKey());
     try {
       marketBars = await saveGoldMarket(settings, feed);
+      // Graphique EUR/USD : bougies déjà téléchargées pour la conversion en euros (0 crédit).
+      await saveMarket(settings, feed, "EUR/USD", feed.eurusd);
     } catch (error) {
       console.error("Bougies du graphique non enregistrées :", error instanceof Error ? error.message : "erreur inconnue");
     }
@@ -84,6 +86,8 @@ export default defineHandler(async event => {
       try {
         const market = cfg.symbol === "EUR/USD" ? feed.eurusd : await getAsiaCandles(cfg.symbol, getTwelveDataApiKey());
         asiaFeeds.set(id, { ...feed, xau: market, eurusd: quoteToEurBars(market, feed.eurusd, cfg) });
+        // Graphique USD/JPY ou GBP/USD : mêmes bougies (0 crédit en plus) ; best-effort.
+        if (cfg.symbol !== "EUR/USD") await saveMarket(settings, feed, cfg.symbol, market).catch(error => console.error(`Graphique ${cfg.symbol} non enregistré :`, error instanceof Error ? error.message : "erreur inconnue"));
       } catch (error) {
         errors++;
         console.error(`Bougies ${cfg.symbol} M15 indisponibles :`, error instanceof Error ? error.message : "erreur inconnue");

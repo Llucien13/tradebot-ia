@@ -21,24 +21,33 @@ const marketRowSchema = z.object({
   updated_at: z.string(),
 });
 
-const round = (value: number) => Math.round(value * 1000) / 1000;
+/** Marchés affichés dans l'appli (08/12/2026 : graphiques forex en plus de l'or). */
+export const CHART_SYMBOLS = ["XAU/USD", "EUR/USD", "USD/JPY", "GBP/USD"] as const;
+export type ChartSymbol = typeof CHART_SYMBOLS[number];
+const DIGITS: Record<ChartSymbol, number> = { "XAU/USD": 3, "EUR/USD": 5, "USD/JPY": 3, "GBP/USD": 5 };
+const roundTo = (value: number, digits: number) => Math.round(value * 10 ** digits) / 10 ** digits;
+const marketId = (symbol: ChartSymbol) => symbol === "XAU/USD" ? MARKET_ID : `${symbol}:M15`;
+
+type Candle = GoldM15Feed["xau"][number];
 
 /** Garde uniquement les bougies clôturées au moment du téléchargement. */
-export function closedMarketBars(feed: GoldM15Feed, maxBars = MARKET_MAX_BARS): MarketBar[] {
-  return feed.xau
+export function closedMarketBars(feed: GoldM15Feed, maxBars = MARKET_MAX_BARS, symbol: ChartSymbol = "XAU/USD", bars: Candle[] = feed.xau): MarketBar[] {
+  const d = DIGITS[symbol];
+  return bars
     .filter(candle => candle.time + M15_MS <= feed.fetchedAt)
     .slice(-maxBars)
-    .map(candle => [Math.round(candle.time / 1000), round(candle.open), round(candle.high), round(candle.low), round(candle.close)]);
+    .map(candle => [Math.round(candle.time / 1000), roundTo(candle.open, d), roundTo(candle.high, d), roundTo(candle.low, d), roundTo(candle.close, d)]);
 }
 
-export async function saveGoldMarket(settings: Settings, feed: GoldM15Feed): Promise<number> {
-  const candles = closedMarketBars(feed);
+/** Enregistre des bougies déjà téléchargées par le cycle (aucun crédit en plus). */
+export async function saveMarket(settings: Settings, feed: GoldM15Feed, symbol: ChartSymbol, bars: Candle[]): Promise<number> {
+  const candles = closedMarketBars(feed, MARKET_MAX_BARS, symbol, bars);
   if (!candles.length) return 0;
   await serviceRequest(settings, "cloud_paper_market?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
     body: JSON.stringify({
-      id: MARKET_ID,
+      id: marketId(symbol),
       candles,
       last_bar: new Date(candles[candles.length - 1][0] * 1000).toISOString(),
       updated_at: new Date(feed.fetchedAt).toISOString(),
@@ -47,17 +56,19 @@ export async function saveGoldMarket(settings: Settings, feed: GoldM15Feed): Pro
   return candles.length;
 }
 
-export async function readGoldMarket(settings: Settings) {
+export const saveGoldMarket = (settings: Settings, feed: GoldM15Feed) => saveMarket(settings, feed, "XAU/USD", feed.xau);
+
+export async function readGoldMarket(settings: Settings, symbol: ChartSymbol = "XAU/USD") {
   const rows = await serviceRequest<unknown>(
     settings,
-    `cloud_paper_market?select=candles,last_bar,updated_at&id=eq.${encodeURIComponent(MARKET_ID)}&limit=1`,
+    `cloud_paper_market?select=candles,last_bar,updated_at&id=eq.${encodeURIComponent(marketId(symbol))}&limit=1`,
   );
-  if (!Array.isArray(rows)) throw createError({ statusCode: 502, statusMessage: "Bougies XAU/USD invalides dans le stockage." });
-  if (!rows.length) return { symbol: "XAU/USD", timeframe: "M15", candles: [] as MarketBar[], lastBar: null, updatedAt: null };
+  if (!Array.isArray(rows)) throw createError({ statusCode: 502, statusMessage: `Bougies ${symbol} invalides dans le stockage.` });
+  if (!rows.length) return { symbol, timeframe: "M15", candles: [] as MarketBar[], lastBar: null, updatedAt: null };
   const parsed = marketRowSchema.safeParse(rows[0]);
-  if (!parsed.success) throw createError({ statusCode: 502, statusMessage: "Bougies XAU/USD invalides dans le stockage." });
+  if (!parsed.success) throw createError({ statusCode: 502, statusMessage: `Bougies ${symbol} invalides dans le stockage.` });
   return {
-    symbol: "XAU/USD",
+    symbol,
     timeframe: "M15",
     candles: parsed.data.candles as MarketBar[],
     lastBar: parsed.data.last_bar,

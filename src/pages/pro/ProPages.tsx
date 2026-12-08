@@ -20,7 +20,7 @@ export function ProHome() {
     <StatCards />
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[1fr_340px] [&>*]:min-w-0">
-      {isAsiaSlot(slot) ? <AsiaTrialPanel compact /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={340} />}
+      <GoldChart height={340} />
       <div className="space-y-4"><SystemStatus /><PerformancePanel /><MonthCalendar /></div>
     </div>
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><FtmoChallenge /><EquityChart /></div>
@@ -35,7 +35,8 @@ export function ProManual() {
 export function ProTrading() {
   const { slot } = useCloud();
   return <>
-    {isAsiaSlot(slot) ? <AsiaTrialPanel /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : <GoldChart height={460} />}
+    <GoldChart height={460} />
+    {isAsiaSlot(slot) ? <AsiaTrialPanel compact /> : isEurusdSwingSlot(slot) ? <SwingTrialPanel /> : null}
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><EngineControl /></div>
   </>;
 }

@@ -6,11 +6,14 @@ import { dateTime, price } from "@/lib/pro/metrics";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { Panel } from "./ui";
 
-// Graphique XAU/USD : bougies enregistrées par le moteur (aucun crédit Twelve Data en plus), EMA 20/50,
+// Graphique du marché du compte affiché (or, EUR/USD, USD/JPY, GBP/USD) : bougies enregistrées par le moteur (aucun crédit Twelve Data en plus), EMA 20/50,
 // lignes entrée / SL / TP des positions PAPER ouvertes. Heure de Paris.
+
+const SYMBOL_NAME: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "USD/JPY": "Dollar / Yen", "GBP/USD": "Livre / Dollar" };
 
 export default function GoldChart({ height = 360, compact = false }: { height?: number; compact?: boolean }) {
   const { market, marketError, gold } = useCloud();
+  const symbol = market?.symbol ?? gold?.rules.symbol ?? "XAU/USD";
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -48,6 +51,10 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     const s = series.current;
     if (!s) return;
     const at = (t: number) => toParisChartTime(t) as UTCTimestamp;
+    // Décimales du marché : 5 pour EUR/USD et GBP/USD, 3 pour USD/JPY, 2 pour l'or.
+    const precision = symbol === "EUR/USD" || symbol === "GBP/USD" ? 5 : symbol === "USD/JPY" ? 3 : 2;
+    const priceFormat = { type: "price" as const, precision, minMove: 1 / 10 ** precision };
+    s.candles.applyOptions({ priceFormat }); s.ema20.applyOptions({ priceFormat }); s.ema50.applyOptions({ priceFormat });
     s.candles.setData(bars.map(b => ({ time: at(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
     s.ema20.setData(ema20.map(p => ({ time: at(p.time), value: p.value })));
     s.ema50.setData(ema50.map(p => ({ time: at(p.time), value: p.value })));
@@ -78,7 +85,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
       }
       markers.current.setMarkers(list.sort((a, b) => (a.time as number) - (b.time as number)));
     }
-  }, [bars, ema20, ema50, gold?.positions, gold?.trades]);
+  }, [symbol, bars, ema20, ema50, gold?.positions, gold?.trades]);
 
   // Vue par défaut : les dernières bougies seulement (zoom et défilement libres ensuite).
   useEffect(() => {
@@ -94,7 +101,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
       <div className="flex items-center gap-3">
         <span className="rounded-xl bg-amber-400/15 p-2 text-amber-300"><CandlestickChart size={18} /></span>
         <div>
-          <p className="text-sm font-semibold text-white">XAU/USD <span className="font-normal text-violet-200/60">· Or · {timeframe}</span></p>
+          <p className="text-sm font-semibold text-white">{symbol} <span className="font-normal text-violet-200/60">· {SYMBOL_NAME[symbol]} · {timeframe}</span></p>
           <p className="text-lg font-semibold tabular-nums text-white">{price(last?.close)}
             {change != null && <span className={`ml-2 text-xs font-medium ${change >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{change >= 0 ? "+" : ""}{change.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({change >= 0 ? "+" : ""}{(change / prev!.close * 100).toFixed(2)} %)</span>}
           </p>

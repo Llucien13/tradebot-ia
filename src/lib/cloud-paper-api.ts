@@ -318,17 +318,18 @@ export async function readCloudMonitorJournal(session: CloudPaperSession, offset
 /** Bougie compacte : [ouverture UTC en secondes, open, high, low, close]. */
 export type CloudMarketBar = [number, number, number, number, number];
 
-export async function readCloudMarket(session: CloudPaperSession) {
-  const response = await cloudRequest<unknown>("/api/cloud-paper/market", session);
+export type ChartSymbol = "XAU/USD" | "EUR/USD" | "USD/JPY" | "GBP/USD";
+export async function readCloudMarket(session: CloudPaperSession, symbol: ChartSymbol = "XAU/USD") {
+  const response = await cloudRequest<unknown>(`/api/cloud-paper/market?symbol=${encodeURIComponent(symbol)}`, session);
   const parsed = z.object({
-    symbol: z.literal("XAU/USD"),
+    symbol: z.enum(["XAU/USD", "EUR/USD", "USD/JPY", "GBP/USD"]),
     timeframe: z.literal("M15"),
     candles: z.array(z.tuple([z.number().int().positive(), z.number().positive(), z.number().positive(), z.number().positive(), z.number().positive()])),
     lastBar: z.string().nullable(),
     updatedAt: z.string().nullable(),
   }).safeParse(response);
-  if (!parsed.success) throw new Error("Bougies XAU/USD invalides.");
-  return { candles: parsed.data.candles as CloudMarketBar[], lastBar: parsed.data.lastBar ?? null, updatedAt: parsed.data.updatedAt ?? null };
+  if (!parsed.success) throw new Error(`Bougies ${symbol} invalides.`);
+  return { symbol: parsed.data.symbol as ChartSymbol, candles: parsed.data.candles as CloudMarketBar[], lastBar: parsed.data.lastBar ?? null, updatedAt: parsed.data.updatedAt ?? null };
 }
 
 export interface CloudPushResult { ok: boolean; sent?: number; devices: number }
