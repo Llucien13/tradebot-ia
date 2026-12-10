@@ -1,6 +1,7 @@
 import type { GoldCandle, GoldSignalSeries } from "./gold-m15-signals";
 import { createGoldM15State, type GoldCapital, type GoldM15State } from "./gold-m15-model";
 import { isWeekendClosedBar, withoutWeekendBars } from "./market-hours";
+import { NEWS_DAY_BLOCK_IDS } from "./gold-m15-news";
 
 /**
  * Stratégie « cassure du range asiatique » (comptes PAPER d'essai décidés le 06/12/2026 après grille 2024–2026
@@ -112,5 +113,6 @@ export function createAsiaState(cfg: AsiaConfig, capital: GoldCapital = 20000, c
     minStopUSD: 0, maxStopUSD: 1e9,
   });
   r.cloudOverlay.sessionsUTC = [{ name: "Londres", from: 7, to: 22 }];
+  if (NEWS_DAY_BLOCK_IDS.has(cfg.id)) r.cloudOverlay.newsDayBlock = true; // filtre « jour d'annonce » (10/12/2026)
   return state;
 }

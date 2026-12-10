@@ -1,6 +1,7 @@
 import type { GoldCandle, GoldSignalSeries } from "./gold-m15-signals";
 import { withoutWeekendBars } from "./market-hours";
 import { createGoldM15State, type GoldCapital, type GoldM15State } from "./gold-m15-model";
+import { NEWS_DAY_BLOCK_IDS } from "./gold-m15-news";
 
 /**
  * Stratégie « repli dans la tendance » (comptes PAPER d'essai, décidée le 06/12/2026 après replay 2024–2026) :
@@ -151,6 +152,7 @@ export function createSwingState(cfg: SwingConfig, capital: GoldCapital = 20000,
   });
   // Unités longues : entrée à toute heure (hors week-end et vendredi soir, gérés par le moteur).
   r.cloudOverlay.sessionsUTC = [{ name: "24 h", from: 0, to: 24 }];
+  if (NEWS_DAY_BLOCK_IDS.has(cfg.id)) r.cloudOverlay.newsDayBlock = true; // filtre « jour d'annonce » (10/12/2026)
   return state;
 }
 

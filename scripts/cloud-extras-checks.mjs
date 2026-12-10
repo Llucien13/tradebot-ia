@@ -201,6 +201,15 @@ try {
   const oS = ov.computeOverview(stS, 20000, nowO), rS = oS.rows.find(r => r.key === "gold-m15");
   check(rS.streak === 2 && rS.maxStreak === 2 && oS.positions.length === 1 && oS.positions[0].floating === 100 && oS.positions[0].key === "gold-m15", "Overview: current / longest losing streak (0 € = loss) and open positions with floating P&L.");
   check(Object.values(oS.days).reduce((a, d) => a + d.n, 0) === 6 && Math.abs(Object.values(oS.days).reduce((a, d) => a + d.pnl, 0) - 20) < 1e-9, "Overview: per-day totals (Paris day) for the calendar of all strategies.");
+  // Filtre « jour d'annonce » (10/12/2026) : Or H1, EUR/USD H4, ranges USD/JPY et GBP/USD seulement ; jamais l'Or M15 figé.
+  const nw = await vite.ssrLoadModule("/src/lib/paper/gold-m15-news.ts");
+  const swm = await vite.ssrLoadModule("/src/lib/paper/swing-pullback.ts"), asm = await vite.ssrLoadModule("/src/lib/paper/asian-range.ts"), gm = await vite.ssrLoadModule("/src/lib/paper/gold-m15-model.ts");
+  const fomcDay = Date.parse("2026-12-09T21:00:00Z"), nextDay = Date.parse("2026-12-11T14:00:00Z"), nfpDay = Date.parse("2026-12-04T15:00:00Z");
+  check(nw.newsOnNewYorkDay(fomcDay)?.kind === "FOMC" && nw.newsOnNewYorkDay(nextDay) === null && nw.newsOnNewYorkDay(nfpDay)?.kind === "NFP" && nw.newsOnNewYorkDay(Date.parse("2026-12-04T03:00:00Z")) === null
+    && swm.createSwingState(swm.SWING_CONFIGS.XAUUSD_DONCH_H1).rules.cloudOverlay.newsDayBlock === true && swm.createSwingState(swm.SWING_CONFIGS.EURUSD_H4).rules.cloudOverlay.newsDayBlock === true
+    && asm.createAsiaState(asm.ASIA_CONFIGS.USDJPY_ASIA).rules.cloudOverlay.newsDayBlock === true && asm.createAsiaState(asm.ASIA_CONFIGS.GBPUSD_ASIA).rules.cloudOverlay.newsDayBlock === true
+    && asm.createAsiaState(asm.ASIA_CONFIGS.EURUSD_ASIA).rules.cloudOverlay.newsDayBlock === undefined && gm.createGoldM15State(20000).rules.cloudOverlay.newsDayBlock === undefined,
+    "News day filter: New York calendar day of NFP/CPI/FOMC; on for gold H1, EUR/USD H4, ranges USD/JPY and GBP/USD; off for gold M15 and range EUR/USD.");
   const ex = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
   const V = (wins, losses, streak, key = "gold-m15") => ex.verdictOf({ key, wins, losses, streak }).level;
   check(V(0, 0, 0) === "wait" && V(3, 4, 1) === "wait" && V(13, 17, 1) === "ok" && V(5, 25, 1) === "warn" && V(10, 10, 12) === "warn" && V(10, 10, 18) === "bad" && V(2, 7, 7, "range-usdjpy") === "bad" && ex.verdictOf({ key: "mix", wins: 1, losses: 1, streak: 0 }) === null

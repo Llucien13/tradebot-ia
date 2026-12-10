@@ -7,7 +7,7 @@
 //      a new position is also checked against this same bar (entry bar may hit SL/TP, SL first);
 //   3. weekend close, daily-loss block (worst price of the bar), equity point.
 import { framesFromM15, goldM15Signals, toServerLabels, type GoldCandle, type GoldSignalSeries } from "./gold-m15-signals";
-import { newsBlocking } from "./gold-m15-news";
+import { newsBlocking, newsOnNewYorkDay } from "./gold-m15-news";
 import { goldStateSchema, validateGoldM15Integrity, type GoldM15State, type GoldPosition, type GoldSignal, type GoldTrade } from "./gold-m15-model";
 
 export interface GoldM15Feed {
@@ -106,6 +106,10 @@ function overlayRefusals(state: GoldM15State, time: number): string[] {
   if (o.newsFilter === "NFP_CPI_FOMC_30MIN") {
     const news = newsBlocking(time);
     if (news) reasons.push(`Annonce ${news.label} à ${new Date(news.timeUTC).toISOString().slice(11, 16)} UTC : aucune nouvelle position 30 min avant / après.`);
+  }
+  if ((o as { newsDayBlock?: boolean }).newsDayBlock) {
+    const day = newsOnNewYorkDay(time);
+    if (day) reasons.push(`Jour d’annonce ${day.label} (${new Date(day.timeUTC).toISOString().slice(11, 16)} UTC) : aucune nouvelle position aujourd’hui.`);
   }
   if (state.day?.blocked) reasons.push(`Perte du jour ≥ ${o.dailyLossBlockEUR} € : nouvelles entrées bloquées jusqu’au prochain jour (heure de Paris).`);
   if (state.positions.length >= o.maxPositions) reasons.push(`${o.maxPositions} positions PAPER déjà ouvertes.`);

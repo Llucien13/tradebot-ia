@@ -158,6 +158,7 @@ export function ProStrategy() {
       <Row label="Sessions" value={swing ? "toute heure (hors week-end)" : asia ? "entrées 07:00–09:00 UTC" : "Londres / New York (07:00–22:00 UTC)"} />
       <Row label="Vendredi" value={`aucune entrée après ${o.fridayLastEntryHourUTC}:00 UTC, clôture 20:45 UTC`} />
       <Row label="Filtre actualités" value={o.newsFilter === "NFP_CPI_FOMC_30MIN" ? "NFP, CPI, Fed : pas d’entrée ±30 min" : "Non actif sur ce compte"} />
+      <Row label="Jour d’annonce" value={(o as { newsDayBlock?: boolean }).newsDayBlock ? "NFP, CPI, Fed : aucune entrée de la journée (heure de New York)" : "Non (entrées possibles ces jours-là)"} />
       <Row label="LIVE" value="OFF · aucun ordre réel" />
     </Panel>
   </div>;

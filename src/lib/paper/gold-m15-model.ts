@@ -130,6 +130,8 @@ export const goldRulesSchema = z.object({
     sessionsUTC: z.array(sessionSchema).min(1), fridayLastEntryHourUTC: z.number().int().min(0).max(23),
     weekendCloseUTC: z.object({ weekday: z.number().int(), hour: z.number().int(), minute: z.number().int() }),
     newsFilter: z.enum(["NOT_IMPLEMENTED", "NFP_CPI_FOMC_30MIN"]),
+    /** Aucune nouvelle entrée le jour (heure de New York) d'une annonce NFP / CPI / FOMC. Absent = désactivé. */
+    newsDayBlock: z.boolean().optional(),
   }),
 });
 

@@ -50,3 +50,18 @@ export function newsBlocking(time: number, events: NewsEvent[] = NEWS_EVENTS): N
 export function nextNews(now: number, events: NewsEvent[] = NEWS_EVENTS): NewsEvent | null {
   return events.find(event => event.timeUTC + NEWS_WINDOW_MS >= now) ?? null;
 }
+
+/**
+ * Filtre « jour d'annonce » (10/12/2026) : aucune NOUVELLE entrée de toute la journée (heure de New York)
+ * d'une publication NFP, CPI ou d'une décision du FOMC. Test 2024–2026 (moteur réel, 135 challenges FTMO) :
+ * échecs au test sévère 13 → 3 pour ~6 % de gains en moins. Appliqué seulement aux stratégies ci-dessous ;
+ * l'Or M15 (moteur figé) et le Range EUR/USD n'en ont pas (le filtre leur coûtait trop).
+ */
+export const NEWS_DAY_BLOCK_IDS: ReadonlySet<string> = new Set(["XAUUSD_DONCH_H1", "EURUSD_H4", "USDJPY_ASIA", "GBPUSD_ASIA"]);
+const nyDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+
+/** Annonce tombant le même jour (heure de New York) que `time`, sinon null. */
+export function newsOnNewYorkDay(time: number, events: NewsEvent[] = NEWS_EVENTS): NewsEvent | null {
+  const day = nyDay.format(time);
+  return events.find(event => nyDay.format(event.timeUTC) === day) ?? null;
+}

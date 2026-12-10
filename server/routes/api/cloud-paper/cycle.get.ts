@@ -2,6 +2,7 @@ import { defineHandler } from "nitro";
 import { getHeader, setResponseHeader } from "nitro/h3";
 import { advancePaper } from "../../../../src/lib/paper/engine";
 import { advanceGoldM15 } from "../../../../src/lib/paper/gold-m15-engine";
+import { NEWS_DAY_BLOCK_IDS } from "../../../../src/lib/paper/gold-m15-news";
 import {
   commitCloudPaperCycle,
   listCloudPaperAccounts,
@@ -98,6 +99,12 @@ export default defineHandler(async event => {
     for (const account of [...gold, ...swing, ...asia]) {
       try {
         const swingId = SWING_SLOTS[account.slot], asiaId = ASIA_SLOTS[account.slot];
+        // Filtre « jour d'annonce » (10/12/2026) : la liste des stratégies fait foi, y compris pour les comptes créés avant.
+        const strategyId = swingId ?? asiaId;
+        if (strategyId) {
+          const on = NEWS_DAY_BLOCK_IDS.has(strategyId);
+          if (on) account.state.rules.cloudOverlay.newsDayBlock = true; else delete account.state.rules.cloudOverlay.newsDayBlock;
+        }
         if (swingId && !swingSeries.has(swingId)) continue; // pas de bougies longues : on retente au cycle suivant
         if (asiaId && !asiaFeeds.has(asiaId)) continue; // hors fenêtre ou bougies indisponibles : rattrapage au cycle suivant
         const next = asiaId
