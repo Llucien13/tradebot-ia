@@ -200,6 +200,7 @@ try {
   const stS = { main: { state: { ...mk([[nowO - 9e6, 50], [nowO - 8e6, -20], [nowO - 7e6, -20], [nowO - 6e6, 30], [nowO - 5e6, -20], [nowO - 4e6, 0]]), positions: [{ id: "p1", side: 1, entry: 100, sl: 90, tp: 140, lots: 0.5, entryTime: nowO - 1e6 }], lastPrice: { time: nowO, price: 104 }, fx: { time: nowO, rate: 2 }, rules: { ...closed.rules, symbol: "XAU/USD", reference: { ...closed.rules.reference, contractSize: 100 } } }, running: true } };
   const oS = ov.computeOverview(stS, 20000, nowO), rS = oS.rows.find(r => r.key === "gold-m15");
   check(rS.streak === 2 && rS.maxStreak === 2 && oS.positions.length === 1 && oS.positions[0].floating === 100 && oS.positions[0].key === "gold-m15", "Overview: current / longest losing streak (0 € = loss) and open positions with floating P&L.");
+  check(Object.values(oS.days).reduce((a, d) => a + d.n, 0) === 6 && Math.abs(Object.values(oS.days).reduce((a, d) => a + d.pnl, 0) - 20) < 1e-9, "Overview: per-day totals (Paris day) for the calendar of all strategies.");
   const ex = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
   const V = (wins, losses, streak, key = "gold-m15") => ex.verdictOf({ key, wins, losses, streak }).level;
   check(V(0, 0, 0) === "wait" && V(3, 4, 1) === "wait" && V(13, 17, 1) === "ok" && V(5, 25, 1) === "warn" && V(10, 10, 12) === "warn" && V(10, 10, 18) === "bad" && V(2, 7, 7, "range-usdjpy") === "bad" && ex.verdictOf({ key: "mix", wins: 1, losses: 1, streak: 0 }) === null

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Activity, BarChart3, CalendarDays, CheckCircle2, CircleAlert, History, Layers, Pause, Play, PieChart, Target, TrendingUp, Wallet, XCircle } from "lucide-react";
 import { FTMO_SERVER_PERIODS } from "@/lib/paper/gold-m15-signals";
 import { NEWS_COVERAGE, nextNews } from "@/lib/paper/gold-m15-news";
@@ -6,9 +6,10 @@ import { GOLD_SLOT_CAPITAL, GOLD_SLOT_LABEL, GOLD_SLOT_RISK, type GoldM15State, 
 import { ftmoChallenge } from "@/lib/pro/ftmo";
 import { COMBO_LABEL, COMBO_SLOTS, comboSummary, isComboSlot, type ViewSlot } from "@/lib/pro/combo";
 import { useCloud } from "@/lib/pro/cloud-context";
-import { NAV, navOf, slotFor, tierOfSlot } from "@/lib/pro/nav";
+import { NAV, navOf, slotFor, slotTitle, tierOfSlot } from "@/lib/pro/nav";
+import { useOverview } from "@/lib/pro/use-overview";
 import { TIERS, type Tier } from "@/lib/pro/overview";
-import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
+import { dateTime, exitLabels, goldMarketOpen, goldMetrics, money, parisDay, parisWeekStart, pct, price, type GoldMetrics } from "@/lib/pro/metrics";
 import { Empty, Panel, Pill, Row, Stat, toneOf } from "./ui";
 
 export function useGoldMetrics(): GoldMetrics | null {
@@ -139,8 +140,27 @@ export function TradesList({ limit }: { limit?: number }) {
 }
 
 /** Calendrier de suivi : gain / perte et nombre de trades par jour, total par semaine et par mois (heure de Paris). */
-export function MonthCalendar() {
-  const m = useGoldMetrics();
+export function MonthCalendar({ defaultScope = "account" }: { defaultScope?: "all" | "account" }) {
+  const account = useGoldMetrics();
+  const { slot } = useCloud();
+  const { data: overview } = useOverview();
+  // « Toutes les stratégies » (Or M15, Or H1, EUR/USD H4, 3 ranges, même total que le Bilan) ou le seul compte affiché.
+  const [scope, setScope] = useState<"all" | "account">(defaultScope);
+  const tier = tierOfSlot(slot);
+  const m = useMemo(() => {
+    if (scope === "account") return account;
+    const days = overview?.tiers.find(t => t.tier === tier)?.days;
+    if (!days) return null;
+    const now = Date.now(), today = parisDay(now).key, weekStart = parisWeekStart(now);
+    const byDay = new Map<string, number>(), countByDay = new Map<string, number>();
+    let pnlToday = 0, pnlWeek = 0;
+    for (const [k, d] of Object.entries(days)) {
+      byDay.set(k, d.pnl); countByDay.set(k, d.n);
+      if (k === today) pnlToday += d.pnl;
+      if (k >= weekStart && k <= today) pnlWeek += d.pnl;
+    }
+    return { byDay, countByDay, pnlToday, pnlWeek, winsByDay: null as Map<string, number> | null };
+  }, [scope, account, overview, tier]);
   const todayParis = parisDay(Date.now());
   const [offset, setOffset] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
@@ -170,11 +190,15 @@ export function MonthCalendar() {
   const sel = selected && selected.startsWith(keyOf(1).slice(0, 7)) ? selected : null;
   const selDate = sel ? new Date(`${sel}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "";
 
-  return <Panel title="Calendrier" icon={CalendarDays} action={<div className="flex items-center gap-1 text-xs">
+  return <Panel title={scope === "all" ? `Calendrier · toutes les stratégies ${tier / 1000}k` : `Calendrier · ${slotTitle(slot)}`} icon={CalendarDays} action={<div className="flex items-center gap-1 text-xs">
     <button onClick={() => { setOffset(o => o - 1); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5" aria-label="Mois précédent">‹</button>
     <span className="min-w-24 text-center capitalize text-violet-100">{label}</span>
     <button disabled={isCurrent} onClick={() => { setOffset(o => Math.min(0, o + 1)); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5 disabled:opacity-30" aria-label="Mois suivant">›</button>
   </div>}>
+    <div role="tablist" aria-label="Comptes du calendrier" className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-violet-500/15 bg-black/20 p-0.5 text-xs">
+      {([["all", "Toutes les stratégies"], ["account", "Compte affiché"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={scope === k} onClick={() => setScope(k)}
+        className={`min-h-9 rounded-lg font-medium transition ${scope === k ? "bg-violet-600/60 text-white" : "text-violet-200/70 hover:text-white"}`}>{l}</button>)}
+    </div>
     <div className="grid grid-cols-3 gap-2 text-center">
       {(isCurrent ? [
         ["Aujourd’hui", m?.pnlToday ?? 0, countOf(todayParis.key)],
@@ -224,9 +248,9 @@ export function MonthCalendar() {
         <span className="capitalize text-violet-100">{selDate}</span>
         <span className="text-right">{pnlOf(sel) == null ? <span className="text-violet-200/60">Aucun trade</span> : <>
           <span className={`font-semibold tabular-nums ${tone(pnlOf(sel))}`}>{money(pnlOf(sel) ?? 0, true)}</span>
-          <span className="ml-2 text-violet-200/60">{countOf(sel)} trade{countOf(sel) > 1 ? "s" : ""} · {m?.winsByDay.get(sel) ?? 0} gagnant{(m?.winsByDay.get(sel) ?? 0) > 1 ? "s" : ""}</span>
+          <span className="ml-2 text-violet-200/60">{countOf(sel)} trade{countOf(sel) > 1 ? "s" : ""}{m?.winsByDay ? ` · ${m.winsByDay.get(sel) ?? 0} gagnant${(m.winsByDay.get(sel) ?? 0) > 1 ? "s" : ""}` : ""}</span>
         </>}</span>
-      </div> : <span className="text-violet-200/60">Touchez un jour pour voir le détail. Résultats des trades clôturés, heure de Paris.</span>}
+      </div> : <span className="text-violet-200/60">Touchez un jour pour voir le détail. Trades clôturés, heure de Paris{scope === "all" ? " · se met à jour chaque minute" : ""}.</span>}
     </div>
   </Panel>;
 }

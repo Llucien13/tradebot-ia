@@ -283,7 +283,7 @@ export async function readCloudOverview(session: CloudPaperSession): Promise<Ove
   const position = z.object({ key: z.string(), label: z.string(), slot: z.string(), symbol: z.string(), side: z.number(), entry: z.number(), sl: z.number(), tp: z.number(), lots: z.number(), entryTime: z.number(), floating: z.number().nullable() });
   const parsed = z.object({
     at: z.number().default(() => Date.now()), lastCycle: z.string().nullable().default(null),
-    tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: z.object(sums), positions: z.array(position).default([]) })),
+    tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: z.object(sums), positions: z.array(position).default([]), days: z.record(z.string(), z.object({ pnl: z.number(), n: z.number() })).default({}) })),
   }).safeParse(response);
   if (!parsed.success) throw new Error("Bilan invalide.");
   return parsed.data as OverviewPayload;

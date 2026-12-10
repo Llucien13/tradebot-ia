@@ -1,4 +1,5 @@
 import type { GoldM15State, GoldSlot } from "@/lib/paper/gold-m15-model";
+import { parisDay } from "./metrics";
 
 /**
  * Bilan simplifié par stratégie (demande du 08/12/2026 : suivi « brouillon et fouillis »).
@@ -29,7 +30,9 @@ export interface OverviewRow { key: string; label: string; short: string; varian
 export type OverviewSums = Pick<OverviewRow, "today" | "week" | "total" | "wins" | "losses" | "open">;
 /** Position ouverte d'une stratégie principale (pour la vue « Ouvert maintenant »). */
 export interface OpenPosition { key: string; label: string; slot: GoldSlot; symbol: string; side: number; entry: number; sl: number; tp: number; lots: number; entryTime: number; floating: number | null }
-export interface Overview { tier: Tier; rows: OverviewRow[]; total: OverviewSums; positions: OpenPosition[] }
+/** Résultat d'un jour (heure de Paris) toutes stratégies principales confondues : pour le calendrier. */
+export interface OverviewDay { pnl: number; n: number }
+export interface Overview { tier: Tier; rows: OverviewRow[]; total: OverviewSums; positions: OpenPosition[]; days: Record<string, OverviewDay> }
 
 const parisKey = (time: number) => new Intl.DateTimeFormat("fr-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" }).format(time);
 /** Lundi (Paris) de la semaine de `now`, au format AAAA-MM-JJ. */
@@ -70,7 +73,12 @@ export function computeOverview(states: Partial<Record<GoldSlot, { state: GoldM1
       floating: last == null || !fx ? null : (last - p.entry) * p.side * st.rules.reference.contractSize * p.lots / fx,
     }));
   })).sort((a, b) => b.entryTime - a.entryTime);
-  return { tier, rows, positions, total: { today: sum("today"), week: sum("week"), total: sum("total"), wins: sum("wins"), losses: sum("losses"), open: sum("open") } };
+  const days: Record<string, OverviewDay> = {};
+  for (const def of STRATEGY_ROWS.filter(d => !d.variant)) for (const slot of def.slots[tier]) for (const t of states[slot]?.state.trades ?? []) {
+    const k = parisDay(t.exitTime).key, d = days[k] ?? (days[k] = { pnl: 0, n: 0 });
+    d.pnl += t.pnlEUR; d.n++;
+  }
+  return { tier, rows, positions, days, total: { today: sum("today"), week: sum("week"), total: sum("total"), wins: sum("wins"), losses: sum("losses"), open: sum("open") } };
 }
 
 /** Stratégie d'un compte (pour regrouper les notifications) ; taille du compte. */
