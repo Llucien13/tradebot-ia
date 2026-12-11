@@ -142,13 +142,20 @@ export function CloudProvider({ children }: { children: ReactNode }) {
     try {
       const next = await readCloudMarket(active, asked);
       marketCache.current.set(asked, next);
-      if (chartSymbolRef.current === asked) setMarket(next);
+      if (chartSymbolRef.current !== asked) return;
+      setMarket(next);
       setMarketError("");
     } catch (reason) {
-      setMarketError(message(reason, `Bougies ${asked} indisponibles.`));
       expire(reason);
+      // Erreur d'un autre marché (changement en cours) : jamais affichée sur ce graphique.
+      if (chartSymbolRef.current !== asked) return;
+      setMarketError(message(reason, `Bougies ${asked} indisponibles.`));
+      // Nouvel essai rapide plutôt que d'attendre le prochain passage (60 s).
+      window.setTimeout(() => { if (chartSymbolRef.current === asked && !marketCache.current.has(asked)) void loadMarketRef.current?.(active); }, 5_000);
     }
   }, [expire, chartSymbol]);
+  const loadMarketRef = useRef<typeof loadMarket | null>(null);
+  loadMarketRef.current = loadMarket;
   useEffect(() => { setMarket(marketCache.current.get(chartSymbol) ?? null); setMarketError(""); }, [chartSymbol]);
 
   useEffect(() => {

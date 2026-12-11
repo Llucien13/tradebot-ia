@@ -48,7 +48,9 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     chart.current = instance;
     markers.current = createSeriesMarkers(series.current.candles, []);
     return () => { instance.remove(); chart.current = null; series.current = null; lines.current = []; markers.current = null; };
-  }, []);
+    // Graphique recréé à chaque changement de marché : échelle de prix, zoom et flèches repartent de zéro
+    // (un zoom fait sur EUR/USD, vers 1,08, laissait l'or, vers 3 700, hors de l'écran).
+  }, [symbol]);
 
   useEffect(() => {
     const s = series.current;
@@ -96,7 +98,8 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     if (!scale || !bars.length) return;
     const visible = { M15: 120, M30: 100, H4: 90, D1: 60 }[timeframe];
     scale.setVisibleLogicalRange({ from: Math.max(0, bars.length - visible), to: bars.length + 3 });
-  }, [timeframe, bars.length]);
+    chart.current?.priceScale("right").applyOptions({ autoScale: true });
+  }, [symbol, timeframe, bars.length]);
 
   const change = last && prev ? last.close - prev.close : null;
   const digits = symbol === "EUR/USD" || symbol === "GBP/USD" ? 5 : symbol === "USD/JPY" ? 3 : 2;
