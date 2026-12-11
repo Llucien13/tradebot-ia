@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, History, Layers, ListChecks, Trophy } from "lucide-react";
 import { useOverview } from "@/lib/pro/use-overview";
@@ -116,5 +117,78 @@ export function RefTrades() {
 export function TestAccountsLink() {
   return <Link to="/comptes" className="flex min-h-12 items-center justify-between rounded-2xl border border-violet-500/15 bg-[#15102a]/90 px-4 text-sm text-violet-100/80 hover:border-violet-400/40">
     <span>Comptes de test : stratégies seules, autres tailles, variantes</span><ChevronRight size={16} />
+  </Link>;
+}
+
+// ── Accueil simplifié (11/12/2026) : un seul écran, trois blocs, sans jargon. ──
+
+const MARKET: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "GBP/USD": "Livre / Dollar", "USD/JPY": "Dollar / Yen" };
+const marketOf = (symbol: string) => MARKET[symbol] ?? symbol;
+const shortDate = (time: number) => new Date(time).toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+
+/** Bloc 1 : où j'en suis. Un grand chiffre, aujourd'hui / semaine, une barre vers l'objectif FTMO. */
+export function MyAccount() {
+  const { ref, loading, error } = useReference();
+  if (error) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-rose-300">{error}</p></Panel>;
+  if (loading || !ref) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-violet-100/60">Chargement…</p></Panel>;
+  if (!ref.configured) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-violet-100/70">Le compte 80k n’est pas encore créé (Plus → Comptes de test → Tout-en-un 80k → Créer les sous-comptes).</p></Panel>;
+  const result = ref.equity - ref.capital, pctv = result / ref.capital * 100;
+  const today = ref.periods.today.net + ref.floating, week = ref.periods.week.net + ref.floating;
+  const progress = Math.max(0, Math.min(1, result / ref.ftmo.target));
+  const dayUsed = Math.max(0, Math.min(1, ref.ftmo.dayResult / ref.ftmo.dayLimit));
+  return <section className="rounded-2xl border border-violet-500/20 bg-[#15102a]/90 p-5">
+    <div className="flex items-center justify-between gap-2">
+      <p className="text-sm text-violet-200/70">Mon compte FTMO · 80 000 €</p>
+      <Pill tone={ref.running ? "green" : "amber"}>{ref.running ? "bot en marche" : "bot en pause"}</Pill>
+    </div>
+    <p className={`mt-2 text-4xl font-bold tabular-nums ${tone(result)}`}>{eur(result, true)}</p>
+    <p className={`text-sm tabular-nums ${tone(result)}`}>{pctv >= 0 ? "+" : "−"}{Math.abs(pctv).toFixed(2).replace(".", ",")} % depuis le début</p>
+    <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs text-violet-200/60">Aujourd’hui</p><p className={`text-xl font-semibold tabular-nums ${tone(today)}`}>{eur(today, true)}</p></div>
+      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs text-violet-200/60">Cette semaine</p><p className={`text-xl font-semibold tabular-nums ${tone(week)}`}>{eur(week, true)}</p></div>
+    </div>
+    <div className="mt-4">
+      <div className="flex justify-between text-xs"><span className="text-violet-100/80">Objectif FTMO : +{eur(ref.ftmo.target)}</span><span className="tabular-nums text-violet-100/80">{Math.round(progress * 100)} %</span></div>
+      <div className="mt-1 h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress * 100}%` }} /></div>
+    </div>
+    {dayUsed >= 0.4 && <p role="alert" className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 p-2 text-xs text-rose-100">⚠️ Perte du jour : {eur(ref.ftmo.dayResult, true)} (limite FTMO {eur(ref.ftmo.dayLimit)}).</p>}
+    <p className="mt-3 text-[11px] text-violet-200/50">Compte virtuel (PAPER). Aujourd’hui et semaine incluent les positions encore ouvertes.</p>
+  </section>;
+}
+
+/** Bloc 2 : ce qui est ouvert maintenant, en clair (marché, achat/vente, gain ou perte). */
+export function OpenNowSimple() {
+  const { ref } = useReference();
+  if (!ref?.configured) return null;
+  return <Panel title={ref.positions.length ? `Ouvert maintenant (${ref.positions.length})` : "Ouvert maintenant"} icon={Layers}>
+    {!ref.positions.length ? <p className="text-sm text-violet-100/60">Rien d’ouvert. Le bot attend un signal.</p> :
+      <ul className="divide-y divide-white/5">{ref.positions.map(p => <li key={`${p.slot}-${p.entryTime}`} className="flex items-center justify-between gap-3 py-2.5">
+        <span className="text-sm text-white">{marketOf(p.symbol)} <span className={p.side === 1 ? "text-emerald-400" : "text-rose-400"}>· {p.side === 1 ? "achat" : "vente"}</span></span>
+        <span className={`text-base font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
+      </li>)}</ul>}
+    <p className="mt-2 text-[11px] text-violet-200/50">Tout est fermé automatiquement le vendredi à 21 h 45 (Paris) : rien ne reste ouvert le week-end.</p>
+  </Panel>;
+}
+
+/** Bloc 3 : les derniers trades terminés, gagné ou perdu. */
+export function LastTradesSimple() {
+  const { ref } = useReference();
+  const [all, setAll] = useState(false);
+  if (!ref?.configured) return null;
+  const list = all ? ref.trades : ref.trades.slice(0, 5);
+  return <Panel title="Derniers trades terminés" icon={History}>
+    {!list.length ? <p className="text-sm text-violet-100/60">Aucun trade terminé pour l’instant.</p> :
+      <ul className="divide-y divide-white/5">{list.map((t, i) => <li key={`${t.exitTime}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
+        <span className="min-w-0"><span className="block text-sm text-white">{t.pnl > 0 ? "✅" : "❌"} {marketOf(t.symbol)} · {t.side === 1 ? "achat" : "vente"}</span><span className="block text-[11px] text-violet-200/60">{shortDate(t.exitTime)}</span></span>
+        <span className={`shrink-0 text-base font-semibold tabular-nums ${tone(t.pnl)}`}>{eur(t.pnl, true)}</span>
+      </li>)}</ul>}
+    {ref.trades.length > 5 && <button onClick={() => setAll(v => !v)} className="mt-2 min-h-10 w-full rounded-xl border border-violet-500/20 text-xs text-violet-200 hover:bg-white/5">{all ? "Voir moins" : `Voir les ${ref.trades.length} derniers`}</button>}
+  </Panel>;
+}
+
+/** Lien unique vers le détail (stratégies, calendrier, comptes de test). */
+export function DetailsLink() {
+  return <Link to="/details" className="flex min-h-12 items-center justify-between rounded-2xl border border-violet-500/15 bg-[#15102a]/90 px-4 text-sm text-violet-100/80 hover:border-violet-400/40">
+    <span>Voir le détail : par stratégie, calendrier, règles FTMO</span><ChevronRight size={16} />
   </Link>;
 }

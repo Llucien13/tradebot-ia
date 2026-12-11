@@ -11,22 +11,13 @@ import { Pill } from "./ui";
 // Coque « TradeBot IA · Monitoring PRO » : menu à gauche sur PC, onglets en bas sur iPhone.
 // Toutes les pages lisent le compte PAPER Cloud GOLD M15. PAPER uniquement, LIVE OFF.
 
+// Navigation simplifiée (11/12/2026) : trois entrées. Tout le reste est rangé dans « Plus ».
 const desktopLinks = [
   { to: "/", label: "Accueil", icon: Home },
-  { to: "/trading", label: "Trading", icon: CandlestickChart },
-  { to: "/positions", label: "Positions", icon: Layers },
-  { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
-  { to: "/notifications", label: "Notifications", icon: Bell },
-  { to: "/parametres", label: "Paramètres", icon: Settings },
+  { to: "/graphique", label: "Graphique", icon: CandlestickChart },
   { to: "/plus", label: "Plus", icon: Menu },
 ];
-const mobileLinks = [
-  { to: "/", label: "Accueil", icon: Home },
-  { to: "/trading", label: "Trading", icon: CandlestickChart },
-  { to: "/positions", label: "Positions", icon: Layers },
-  { to: "/statistiques", label: "Stats", icon: BarChart3 },
-  { to: "/plus", label: "Plus", icon: Menu },
-];
+const mobileLinks = desktopLinks;
 
 function Logo() {
   return <span className="flex items-center gap-3">
@@ -42,8 +33,7 @@ function Logo() {
 
 function Badges() {
   return <div className="flex flex-wrap items-center gap-2">
-    <Pill tone="violet"><Wallet size={13} />PAPER · compte virtuel</Pill>
-    <Pill tone="red"><span className="h-2 w-2 rounded-full bg-rose-500" />LIVE OFF · aucun ordre réel</Pill>
+    <Pill tone="violet"><Wallet size={13} />Compte virtuel · aucun ordre réel</Pill>
   </div>;
 }
 
@@ -104,25 +94,17 @@ function Shell() {
             <button onClick={() => void refresh()} aria-label="Actualiser" className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-500/20 text-violet-200 hover:bg-white/5"><RefreshCw size={16} className={refreshing ? "animate-spin" : ""} /></button>
           </div>
         </div>
-        <div className="mt-2 sm:hidden"><Badges /></div>
       </header>
 
-      <main key={location.pathname} className="mx-auto max-w-7xl space-y-4 px-4 py-5 pb-28 sm:px-6 lg:pb-16">
+      <main key={location.pathname} className={`mx-auto ${location.pathname === "/" ? "max-w-3xl" : "max-w-7xl"} space-y-4 px-4 py-5 pb-28 sm:px-6 lg:pb-10`}>
         {(error || notice) && <div role={error ? "alert" : "status"} className={`flex items-start justify-between gap-3 rounded-xl border p-3 text-sm ${error ? "border-rose-400/30 bg-rose-500/10 text-rose-100" : "border-violet-400/30 bg-violet-500/10 text-violet-50"}`}>
           <span>{error || notice}</span><button onClick={clearMessages} className="text-xs underline">OK</button>
         </div>}
         {/* Accueil : le tableau Bilan sert de sélecteur ; pages sans compte : pas de sélecteur. */}
-        {!["/", "/mes-trades", "/notifications", "/comptes"].includes(location.pathname) && <AccountSwitcher />}
+        {!["/", "/graphique", "/details", "/plus", "/mes-trades", "/notifications", "/comptes"].includes(location.pathname) && <AccountSwitcher />}
         <Outlet />
       </main>
 
-      {/* Barre d'état PC */}
-      <footer className="fixed inset-x-0 bottom-0 z-10 hidden items-center gap-6 border-t border-violet-500/10 bg-[#0e0920]/95 px-6 py-2 text-xs text-violet-100/70 lg:left-60 lg:flex">
-        <span className={`flex items-center gap-2 font-semibold ${gold?.running ? "text-emerald-400" : "text-amber-300"}`}><ShieldCheck size={14} />{gold?.running ? "MONITORING" : "EN PAUSE"}</span>
-        <span>Stratégie : {gold?.rules.name ?? "—"}{gold ? ` · ${String(gold.rules.reference.takeProfitR).replace(".", ",")}R` : ""}</span><span>Risque : {gold ? `${gold.rules.reference.riskPercent.toFixed(2).replace(".", ",")} %` : "—"}</span>
-        <span>Solde PAPER : {money(gold?.balance ?? null)}</span>
-        <span className="ml-auto flex items-center gap-1"><Clock size={13} />{now} (Paris)</span>
-      </footer>
     </div>
 
     {/* Onglets iPhone */}

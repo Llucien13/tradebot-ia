@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { BarChart3, Bell, BookOpen, ChevronRight, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
@@ -7,7 +8,7 @@ import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, Ftmo
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
-import { RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink } from "@/components/pro/reference";
+import { DetailsLink, LastTradesSimple, MyAccount, OpenNowSimple, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink } from "@/components/pro/reference";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -20,12 +21,40 @@ import { dateTime, money, pct } from "@/lib/pro/metrics";
 export function ProHome() {
   return <>
     <NotificationsBanner />
+    <MyAccount />
+    <OpenNowSimple />
+    <LastTradesSimple />
+    <DetailsLink />
+  </>;
+}
+
+// Détail du compte de référence (ancien accueil) : périodes, règles FTMO, par stratégie, calendrier.
+export function ProDetails() {
+  return <>
     <ResultSummary />
-    <RefPositions />
     <RefStrategies />
+    <RefPositions />
     <RefTrades />
     <MonthCalendar defaultScope="all" />
     <TestAccountsLink />
+  </>;
+}
+
+// Graphique simple : 4 marchés, un bouton chacun, rien d'autre (sous-comptes du Tout-en-un 80k).
+const CHART_MARKETS = [
+  { slot: "mix-gold", label: "Or" },
+  { slot: "mix-eurh4", label: "EUR/USD" },
+  { slot: "mix-gbpusd", label: "GBP/USD" },
+  { slot: "mix-usdjpy", label: "USD/JPY" },
+] as const;
+export function ProChart() {
+  const { slot, setSlot } = useCloud();
+  const active = CHART_MARKETS.find(m => m.slot === slot)?.slot;
+  useEffect(() => { if (!active) setSlot("mix-gold"); }, [active, setSlot]);
+  return <>
+    <div className="flex flex-wrap gap-2">{CHART_MARKETS.map(m => <button key={m.slot} onClick={() => setSlot(m.slot)}
+      className={`min-h-11 rounded-xl border px-4 text-sm ${active === m.slot ? "border-violet-400/60 bg-violet-600/40 text-white" : "border-violet-500/20 text-violet-100/80 hover:bg-white/5"}`}>{m.label}</button>)}</div>
+    <GoldChart height={480} />
   </>;
 }
 
@@ -207,6 +236,10 @@ export function ProNotifications() {
 
 export function ProMore() {
   const items = [
+    { to: "/details", label: "Détail de mon compte (stratégies, calendrier, FTMO)", icon: BarChart3 },
+    { to: "/trading", label: "Trading détaillé (vue MT5)", icon: ScrollText },
+    { to: "/positions", label: "Positions", icon: Layers },
+    { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
     { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
     { to: "/comptes", label: "Comptes de test", icon: Layers },
