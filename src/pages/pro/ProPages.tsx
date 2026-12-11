@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { BarChart3, Bell, BookOpen, ChevronRight, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronRight, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
@@ -7,6 +7,7 @@ import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, Ftmo
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
+import { RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink } from "@/components/pro/reference";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -15,10 +16,23 @@ import { dateTime, money, pct } from "@/lib/pro/metrics";
 
 // Pages de l'application Monitoring PRO (PC + iPhone). Données : compte PAPER Cloud GOLD M15.
 
+// Accueil (11/12/2026) : un seul compte de référence, le Tout-en-un 80k à 0,25 % (configuration visée pour FTMO).
 export function ProHome() {
-  const { snapshot, slot } = useCloud();
   return <>
     <NotificationsBanner />
+    <ResultSummary />
+    <RefPositions />
+    <RefStrategies />
+    <RefTrades />
+    <MonthCalendar defaultScope="all" />
+    <TestAccountsLink />
+  </>;
+}
+
+// Comptes de test : stratégies seules (0,5 %), autres tailles et variantes, avec le détail du compte choisi.
+export function ProAccounts() {
+  const { snapshot, slot } = useCloud();
+  return <>
     <OpenNow />
     <StrategyOverview />
     <h2 id="detail" className="scroll-mt-28 pt-2 text-sm font-semibold text-violet-200">Détail · {slotTitle(slot)}</h2>
@@ -26,7 +40,7 @@ export function ProHome() {
     {snapshot && (!snapshot.configured || !snapshot.running) && <EngineControl />}
     <GoldChart height={340} />
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0"><PositionsList /><TradesList limit={5} /></div>
-    <MonthCalendar defaultScope="all" />
+    <MonthCalendar />
   </>;
 }
 
@@ -195,6 +209,7 @@ export function ProMore() {
   const items = [
     { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
+    { to: "/comptes", label: "Comptes de test", icon: Layers },
     { to: "/notifications", label: "Historique des notifications", icon: Bell },
     { to: "/strategie", label: "Stratégie", icon: Target },
     { to: "/parametres", label: "Paramètres", icon: Settings },

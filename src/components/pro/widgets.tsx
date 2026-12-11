@@ -149,7 +149,8 @@ export function MonthCalendar({ defaultScope = "account" }: { defaultScope?: "al
   const tier = tierOfSlot(slot);
   const m = useMemo(() => {
     if (scope === "account") return account;
-    const days = overview?.tiers.find(t => t.tier === tier)?.days;
+    // « Mon compte » : le compte de référence (Tout-en-un 80k), comme le reste de l'accueil.
+    const days = overview?.reference?.days;
     if (!days) return null;
     const now = Date.now(), today = parisDay(now).key, weekStart = parisWeekStart(now);
     const byDay = new Map<string, number>(), countByDay = new Map<string, number>();
@@ -190,13 +191,13 @@ export function MonthCalendar({ defaultScope = "account" }: { defaultScope?: "al
   const sel = selected && selected.startsWith(keyOf(1).slice(0, 7)) ? selected : null;
   const selDate = sel ? new Date(`${sel}T12:00:00Z`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }) : "";
 
-  return <Panel title={scope === "all" ? `Calendrier · toutes les stratégies ${tier / 1000}k` : `Calendrier · ${slotTitle(slot)}`} icon={CalendarDays} action={<div className="flex items-center gap-1 text-xs">
+  return <Panel title={scope === "all" ? "Calendrier · Tout-en-un 80k" : `Calendrier · ${slotTitle(slot)}`} icon={CalendarDays} action={<div className="flex items-center gap-1 text-xs">
     <button onClick={() => { setOffset(o => o - 1); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5" aria-label="Mois précédent">‹</button>
     <span className="min-w-24 text-center capitalize text-violet-100">{label}</span>
     <button disabled={isCurrent} onClick={() => { setOffset(o => Math.min(0, o + 1)); setSelected(null); }} className="min-h-9 min-w-9 rounded-lg text-violet-200 hover:bg-white/5 disabled:opacity-30" aria-label="Mois suivant">›</button>
   </div>}>
     <div role="tablist" aria-label="Comptes du calendrier" className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-violet-500/15 bg-black/20 p-0.5 text-xs">
-      {([["all", "Toutes les stratégies"], ["account", "Compte affiché"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={scope === k} onClick={() => setScope(k)}
+      {([["all", "Mon compte (Tout-en-un 80k)"], ["account", "Compte affiché"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={scope === k} onClick={() => setScope(k)}
         className={`min-h-9 rounded-lg font-medium transition ${scope === k ? "bg-violet-600/60 text-white" : "text-violet-200/70 hover:text-white"}`}>{l}</button>)}
     </div>
     <div className="grid grid-cols-3 gap-2 text-center">

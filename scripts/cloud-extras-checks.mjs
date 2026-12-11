@@ -210,6 +210,13 @@ try {
     && asm.createAsiaState(asm.ASIA_CONFIGS.USDJPY_ASIA).rules.cloudOverlay.newsDayBlock === true && asm.createAsiaState(asm.ASIA_CONFIGS.GBPUSD_ASIA).rules.cloudOverlay.newsDayBlock === true
     && asm.createAsiaState(asm.ASIA_CONFIGS.EURUSD_ASIA).rules.cloudOverlay.newsDayBlock === undefined && gm.createGoldM15State(20000).rules.cloudOverlay.newsDayBlock === undefined,
     "News day filter: New York calendar day of NFP/CPI/FOMC; on for gold H1, EUR/USD H4, ranges USD/JPY and GBP/USD; off for gold M15 and range EUR/USD.");
+  // Compte de référence (Tout-en-un 80k) : les montants s'additionnent (stratégies = total, encaissé + en cours = résultat).
+  const rf = await vite.ssrLoadModule("/src/lib/pro/reference.ts");
+  const refStates = Object.fromEntries(gm.MIX_GROUPS.mix.map((slot, i) => [slot, { running: true, state: { ...mk(i === 0 ? [[nowO - 3e6, 120], [nowO - 2e6, -40]] : i === 2 ? [[nowO - 1e6, -60]] : []), account: { ...closed.account, initialCapital: 80000 / 6 }, balance: 80000 / 6 + (i === 0 ? 80 : i === 2 ? -60 : 0), positions: i === 1 ? [{ id: "p", side: -1, entry: 100, sl: 110, tp: 60, lots: 1, entryTime: nowO - 5e5 }] : [], lastPrice: { time: nowO, price: 98 }, fx: { time: nowO, rate: 1 }, rules: { ...closed.rules, symbol: "XAU/USD", reference: { ...closed.rules.reference, contractSize: 100 } }, day: null } }]));
+  const rs = rf.computeReference(refStates, nowO);
+  check(rs.configured && Math.round(rs.capital) === 80000 && rs.periods.total.net === 20 && rs.periods.total.gained === 120 && rs.periods.total.lost === -100 && rs.periods.total.wins === 1 && rs.periods.total.losses === 2
+    && rs.floating === 200 && Math.abs(rs.equity - (80000 + 20 + 200)) < 1e-6 && Math.abs(rs.strategies.reduce((a, s) => a + s.total, 0) - 20) < 1e-6 && rs.positions.length === 1 && rs.trades.length === 3 && rs.ftmo.target === 8000,
+    "Reference account (Tout-en-un 80k): realised gained/lost/net, floating, equity, per-strategy totals add up, FTMO target.");
   const ex = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
   const V = (wins, losses, streak, key = "gold-m15") => ex.verdictOf({ key, wins, losses, streak }).level;
   check(V(0, 0, 0) === "wait" && V(3, 4, 1) === "wait" && V(13, 17, 1) === "ok" && V(5, 25, 1) === "warn" && V(10, 10, 12) === "warn" && V(10, 10, 18) === "bad" && V(2, 7, 7, "range-usdjpy") === "bad" && ex.verdictOf({ key: "mix", wins: 1, losses: 1, streak: 0 }) === null

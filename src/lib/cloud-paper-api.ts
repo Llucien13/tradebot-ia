@@ -5,6 +5,7 @@ import { goldCapitalSchema, goldRulesSchema, goldSlotSchema, goldStateSchema, ty
 import { strategySchema } from "@/lib/strategies";
 import type { Overview } from "@/lib/pro/overview";
 import { cloudMonitorJournalSchema, cloudMonitorSnapshotSchema } from "@/lib/cloud-monitor-model";
+import type { ReferenceSummary } from "@/lib/pro/reference";
 
 const setupSchema = z.object({
   account: accountInputSchema.extend({ initialCapital: paperCapitalSchema }),
@@ -275,7 +276,7 @@ export async function readCloudPaperJournal(session: CloudPaperSession, account:
 }
 
 /** Bilan par stratégie (20k, 40k, 80k). */
-export interface OverviewPayload { tiers: Overview[]; lastCycle: string | null; at: number }
+export interface OverviewPayload { tiers: Overview[]; lastCycle: string | null; at: number; reference: ReferenceSummary | null }
 export async function readCloudOverview(session: CloudPaperSession): Promise<OverviewPayload> {
   const response = await cloudRequest<unknown>("/api/cloud-paper/overview", session);
   const sums = { today: z.number(), week: z.number(), total: z.number(), wins: z.number(), losses: z.number(), open: z.number() };
@@ -283,10 +284,12 @@ export async function readCloudOverview(session: CloudPaperSession): Promise<Ove
   const position = z.object({ key: z.string(), label: z.string(), slot: z.string(), symbol: z.string(), side: z.number(), entry: z.number(), sl: z.number(), tp: z.number(), lots: z.number(), entryTime: z.number(), floating: z.number().nullable() });
   const parsed = z.object({
     at: z.number().default(() => Date.now()), lastCycle: z.string().nullable().default(null),
+    // Compte de référence (Tout-en-un 80k) : calculé par le serveur, repris tel quel.
+    reference: z.object({ periods: z.object({}).passthrough(), strategies: z.array(z.unknown()) }).passthrough().nullable().default(null),
     tiers: z.array(z.object({ tier: z.union([z.literal(20000), z.literal(40000), z.literal(80000)]), rows: z.array(row), total: z.object(sums), positions: z.array(position).default([]), days: z.record(z.string(), z.object({ pnl: z.number(), n: z.number() })).default({}) })),
   }).safeParse(response);
   if (!parsed.success) throw new Error("Bilan invalide.");
-  return parsed.data as OverviewPayload;
+  return parsed.data as unknown as OverviewPayload;
 }
 
 export interface CloudPushHistoryItem { id: number; title: string; body: string; tag: string | null; delivered: number; created_at: string }

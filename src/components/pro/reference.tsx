@@ -1,0 +1,120 @@
+import { Link } from "react-router-dom";
+import { ChevronRight, History, Layers, ListChecks, Trophy } from "lucide-react";
+import { useOverview } from "@/lib/pro/use-overview";
+import { dateTime, exitLabels } from "@/lib/pro/metrics";
+import type { RefPeriod, ReferenceSummary } from "@/lib/pro/reference";
+import { Panel, Pill } from "./ui";
+
+// Accueil centré sur UN compte de référence (11/12/2026) : le Tout-en-un 80k à 0,25 %, configuration visée pour FTMO.
+// Tous les montants de ces blocs viennent de ce compte et s'additionnent.
+
+const eur = (v: number, signed = false) => `${signed && v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} €`;
+const tone = (v: number) => v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-violet-100/70";
+
+function useReference(): { ref: ReferenceSummary | null; loading: boolean; error: string } {
+  const { data, error } = useOverview();
+  return { ref: data?.reference ?? null, loading: !data && !error, error };
+}
+
+/** Barre de progression FTMO : `value` sur `limit` (les deux du même signe), couleur selon le sens. */
+function Bar({ label, value, limit, good, hint }: { label: string; value: number; limit: number; good: boolean; hint: string }) {
+  const ratio = Math.max(0, Math.min(1, value / limit));
+  return <div>
+    <div className="flex items-baseline justify-between text-xs"><span className="text-violet-100/80">{label}</span><span className={`tabular-nums font-semibold ${good ? "text-emerald-400" : ratio > 0.6 ? "text-rose-400" : "text-violet-100/80"}`}>{hint}</span></div>
+    <div className="mt-1 h-2 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${good ? "bg-emerald-500" : ratio > 0.6 ? "bg-rose-500" : ratio > 0.3 ? "bg-amber-400" : "bg-violet-400/60"}`} style={{ width: `${Math.max(ratio * 100, ratio > 0 ? 2 : 0)}%` }} /></div>
+  </div>;
+}
+
+/** Bloc principal : combien j'ai gagné / perdu, encaissé et en cours, et où j'en suis par rapport au challenge FTMO. */
+export function ResultSummary() {
+  const { ref, loading, error } = useReference();
+  if (error) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-rose-300">{error}</p></Panel>;
+  if (loading || !ref) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-violet-100/60">Chargement…</p></Panel>;
+  if (!ref.configured) return <Panel title="Mon compte · Tout-en-un 80k" icon={Trophy}><p className="text-sm text-violet-100/70">Le compte Tout-en-un 80k n’est pas encore créé. Ouvrez l’onglet « Tout-en-un » en 80k, puis « Créer les sous-comptes ».</p></Panel>;
+  const result = ref.equity - ref.capital, pct = result / ref.capital * 100;
+  const rows: [string, RefPeriod][] = [["Aujourd’hui", ref.periods.today], ["Cette semaine", ref.periods.week], ["Ce mois-ci", ref.periods.month], ["Depuis le début", ref.periods.total]];
+  return <Panel title="Mon compte · Tout-en-un 80k (0,25 %)" icon={Trophy} action={<span className="whitespace-nowrap"><Pill tone={ref.running ? "green" : "amber"}>{ref.running ? "en marche" : "en pause"}</Pill></span>}>
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div><p className="text-[11px] text-violet-200/60">Résultat total</p><p className={`text-2xl font-bold tabular-nums ${tone(result)}`}>{eur(result, true)}</p><p className={`text-xs tabular-nums ${tone(result)}`}>{pct >= 0 ? "+" : "−"}{Math.abs(pct).toFixed(2).replace(".", ",")} %</p></div>
+      <div><p className="text-[11px] text-violet-200/60">Encaissé (trades clôturés)</p><p className={`text-lg font-semibold tabular-nums ${tone(ref.periods.total.net)}`}>{eur(ref.periods.total.net, true)}</p></div>
+      <div><p className="text-[11px] text-violet-200/60">En cours ({ref.positions.length} position{ref.positions.length > 1 ? "s" : ""})</p><p className={`text-lg font-semibold tabular-nums ${tone(ref.floating)}`}>{eur(ref.floating, true)}</p></div>
+      <div><p className="text-[11px] text-violet-200/60">Fonds propres</p><p className="text-lg font-semibold tabular-nums text-white">{eur(ref.equity)}</p><p className="text-[11px] text-violet-200/50">départ {eur(ref.capital)}</p></div>
+    </div>
+
+    <table className="mt-4 w-full text-xs sm:text-sm">
+      <thead><tr className="text-[11px] uppercase tracking-wide text-violet-300/70"><th className="pb-1 text-left font-medium">Période</th><th className="pb-1 text-right font-medium">Gagné</th><th className="pb-1 text-right font-medium">Perdu</th><th className="pb-1 text-right font-medium">Net</th><th className="pb-1 text-right font-medium">Trades</th></tr></thead>
+      <tbody>{rows.map(([label, p]) => <tr key={label} className="border-t border-violet-500/10">
+        <td className="py-2 text-white">{label}</td>
+        <td className="py-2 text-right tabular-nums text-emerald-400">{p.gained ? eur(p.gained, true) : "0 €"}</td>
+        <td className="py-2 text-right tabular-nums text-rose-400">{p.lost ? eur(p.lost) : "0 €"}</td>
+        <td className={`py-2 text-right font-semibold tabular-nums ${tone(p.net)}`}>{eur(p.net, true)}</td>
+        <td className="py-2 text-right tabular-nums text-violet-100/80 whitespace-nowrap">{p.wins}✅ {p.losses}❌</td>
+      </tr>)}</tbody>
+    </table>
+    <p className="mt-1 text-[11px] text-violet-200/50">Gagné / perdu / net : trades clôturés (heure de Paris). Le gain ou la perte des positions encore ouvertes est à part (« En cours »).</p>
+
+    <div className="mt-4 space-y-3 rounded-xl border border-white/5 bg-black/20 p-3">
+      <p className="text-xs font-semibold text-white">Challenge FTMO (règles appliquées à ce compte)</p>
+      <Bar label="Objectif phase 1 : +10 %" value={Math.max(result, 0)} limit={ref.ftmo.target} good={result >= ref.ftmo.target} hint={`${eur(result, true)} / ${eur(ref.ftmo.target, true)}`} />
+      <Bar label="Perte du jour (limite −5 %)" value={Math.min(ref.ftmo.dayResult, 0)} limit={ref.ftmo.dayLimit} good={false} hint={`${eur(ref.ftmo.dayResult, true)} · marge ${eur(ref.ftmo.dayResult - ref.ftmo.dayLimit)}`} />
+      <Bar label="Perte totale (limite −10 %)" value={Math.min(result, 0)} limit={ref.ftmo.maxLossLimit} good={false} hint={`marge ${eur(result - ref.ftmo.maxLossLimit)}`} />
+    </div>
+  </Panel>;
+}
+
+/** Positions ouvertes du compte de référence. */
+export function RefPositions() {
+  const { ref } = useReference();
+  if (!ref?.configured) return null;
+  const digits = (s: string) => s.includes("JPY") ? 3 : s.startsWith("XAU") ? 2 : 5;
+  return <Panel title={`En cours (${ref.positions.length})`} icon={Layers}>
+    {!ref.positions.length ? <p className="text-sm text-violet-100/60">Aucune position ouverte. Le bot surveille les marchés.</p> :
+      <ul className="divide-y divide-white/5">{ref.positions.map(p => <li key={`${p.slot}-${p.entryTime}`} className="flex items-center justify-between gap-3 py-2">
+        <span className="min-w-0">
+          <span className="flex items-center gap-1.5 text-sm font-medium text-white">{p.label}<Pill tone={p.side === 1 ? "green" : "red"}>{p.side === 1 ? "BUY" : "SELL"}</Pill></span>
+          <span className="block text-[11px] tabular-nums text-violet-200/60">{p.symbol} · entrée {p.entry.toFixed(digits(p.symbol)).replace(".", ",")} · {dateTime(p.entryTime)}</span>
+        </span>
+        <span className={`shrink-0 text-sm font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
+      </li>)}</ul>}
+  </Panel>;
+}
+
+/** Détail par stratégie du compte de référence : la ligne Total redonne exactement le résultat du compte. */
+export function RefStrategies() {
+  const { ref } = useReference();
+  if (!ref?.configured) return null;
+  const total = ref.strategies.reduce((s, r) => ({ today: s.today + r.today, week: s.week + r.week, month: s.month + r.month, total: s.total + r.total, floating: s.floating + r.floating }), { today: 0, week: 0, month: 0, total: 0, floating: 0 });
+  const cell = (v: number, wide = false) => <td className={`py-2 px-1 text-right whitespace-nowrap tabular-nums ${tone(v)} ${wide ? "hidden sm:table-cell" : ""}`}>{eur(v, true)}</td>;
+  return <Panel title="Par stratégie" icon={ListChecks}>
+    <div className="-mx-1 overflow-x-auto px-1">
+      <table className="w-full text-xs sm:text-sm">
+        <thead><tr className="text-[11px] uppercase tracking-wide text-violet-300/70"><th className="pb-1 text-left font-medium">Stratégie</th><th className="pb-1 text-right font-medium">Auj.</th><th className="pb-1 text-right font-medium">Semaine</th><th className="hidden pb-1 text-right font-medium sm:table-cell">Mois</th><th className="pb-1 text-right font-medium">Total</th><th className="pb-1 text-right font-medium">En cours</th></tr></thead>
+        <tbody>
+          {ref.strategies.map(r => <tr key={r.key} className="border-t border-violet-500/10"><td className="py-2 pr-2 text-white whitespace-nowrap">{r.label}{r.open > 0 && <span className="ml-1 text-[10px] text-sky-300">● {r.open}</span>}</td>{cell(r.today)}{cell(r.week)}{cell(r.month, true)}{cell(r.total)}{cell(r.floating)}</tr>)}
+          <tr className="border-t border-violet-500/30 font-semibold"><td className="py-2 text-white">Total</td>{cell(total.today)}{cell(total.week)}{cell(total.month, true)}{cell(total.total)}{cell(total.floating)}</tr>
+        </tbody>
+      </table>
+    </div>
+    <p className="mt-2 text-[11px] text-violet-200/50">Montants encaissés (trades clôturés) ; « En cours » = positions encore ouvertes. Tout-en-un 80k, 0,25 % par trade.</p>
+  </Panel>;
+}
+
+/** Derniers trades clôturés du compte de référence. */
+export function RefTrades() {
+  const { ref } = useReference();
+  if (!ref?.configured) return null;
+  return <Panel title="Derniers trades" icon={History}>
+    {!ref.trades.length ? <p className="text-sm text-violet-100/60">Aucun trade clôturé pour l’instant.</p> :
+      <ul className="divide-y divide-white/5">{ref.trades.map((t, i) => <li key={`${t.exitTime}-${i}`} className="flex items-center justify-between gap-3 py-2">
+        <span className="min-w-0"><span className="block text-sm text-white">{t.pnl > 0 ? "✅" : "❌"} {t.label} · {t.side === 1 ? "achat" : "vente"}</span><span className="block text-[11px] text-violet-200/60">{dateTime(t.exitTime)} · {exitLabels[t.reason as keyof typeof exitLabels] ?? t.reason}</span></span>
+        <span className={`shrink-0 text-sm font-semibold tabular-nums ${tone(t.pnl)}`}>{eur(t.pnl, true)}</span>
+      </li>)}</ul>}
+  </Panel>;
+}
+
+/** Lien vers les comptes de test (stratégies seules à 0,5 %, autres tailles, variantes). */
+export function TestAccountsLink() {
+  return <Link to="/comptes" className="flex min-h-12 items-center justify-between rounded-2xl border border-violet-500/15 bg-[#15102a]/90 px-4 text-sm text-violet-100/80 hover:border-violet-400/40">
+    <span>Comptes de test : stratégies seules, autres tailles, variantes</span><ChevronRight size={16} />
+  </Link>;
+}
