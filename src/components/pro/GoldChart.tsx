@@ -11,12 +11,18 @@ import { Panel } from "./ui";
 
 const SYMBOL_NAME: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "USD/JPY": "Dollar / Yen", "GBP/USD": "Livre / Dollar" };
 
-export default function GoldChart({ height = 360, compact = false }: { height?: number; compact?: boolean }) {
+/** Position à dessiner (entrée, SL, TP) quand le graphique montre plusieurs comptes du même marché. */
+export interface ChartPosition { side: number; entry: number; sl: number; tp: number; entryTime: number; label?: string }
+
+export default function GoldChart({ height = 360, compact = false, positions: shown }: { height?: number; compact?: boolean; positions?: ChartPosition[] }) {
   const { market: loaded, marketError, gold, chartSymbol } = useCloud();
   // Bougies d'un autre marché (changement de compte en cours) : jamais affichées sous le nom de ce compte.
   const symbol = chartSymbol;
   const market = loaded && loaded.symbol === symbol ? loaded : null;
   const positionsHere = gold && gold.rules.symbol === symbol ? gold : null;
+  // Positions affichées : celles passées par la page (tous les comptes de ce marché), sinon celles du compte choisi.
+  const ownPositions = positionsHere?.positions;
+  const openHere: ChartPosition[] = useMemo(() => shown ?? (ownPositions ?? []).map(p => ({ ...p, side: p.side ?? 1 })), [shown, ownPositions]);
   const [timeframe, setTimeframe] = useState<ChartTimeframe>("M15");
   const box = useRef<HTMLDivElement>(null);
   const chart = useRef<IChartApi | null>(null);
@@ -63,12 +69,22 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
     s.candles.setData(bars.map(b => ({ time: at(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
     s.ema20.setData(ema20.map(p => ({ time: at(p.time), value: p.value })));
     s.ema50.setData(ema50.map(p => ({ time: at(p.time), value: p.value })));
+    // Échelle automatique élargie aux niveaux des positions ouvertes : entrée, SL et TP toujours visibles à l'écran.
+    const levels = openHere.flatMap(p => [p.entry, p.sl, p.tp]).filter(v => Number.isFinite(v));
+    s.candles.applyOptions({ autoscaleInfoProvider: (original: () => { priceRange: { minValue: number; maxValue: number } } | null) => {
+      const r = original();
+      if (!r || !levels.length) return r;
+      return { ...r, priceRange: { minValue: Math.min(r.priceRange.minValue, ...levels), maxValue: Math.max(r.priceRange.maxValue, ...levels) } };
+    } });
     for (const line of lines.current) s.candles.removePriceLine(line);
-    lines.current = (positionsHere?.positions ?? []).flatMap(p => [
-      s.candles.createPriceLine({ price: p.entry, color: "#e9e5ff", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: `Entrée ${p.side === 1 ? "BUY" : "SELL"}` }),
-      s.candles.createPriceLine({ price: p.sl, color: "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "SL" }),
-      s.candles.createPriceLine({ price: p.tp, color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "TP" }),
-    ]);
+    lines.current = openHere.flatMap(p => {
+      const tag = p.label ? ` ${p.label}` : "";
+      return [
+        s.candles.createPriceLine({ price: p.entry, color: "#e9e5ff", lineWidth: 2, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: `${p.side === 1 ? "Achat" : "Vente"}${tag}` }),
+        s.candles.createPriceLine({ price: p.sl, color: "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `SL${tag}` }),
+        s.candles.createPriceLine({ price: p.tp, color: "#22c55e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: `TP${tag}` }),
+      ];
+    });
     // Flèches d'entrée et de sortie des trades du bot, calées sur la bougie de l'unité affichée.
     if (markers.current && bars.length) {
       const first = bars[0].time;
@@ -80,7 +96,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
         return at(bars[lo].time);
       };
       const list: SeriesMarker<Time>[] = [];
-      for (const p of [...(positionsHere?.trades ?? []), ...(positionsHere?.positions ?? [])]) {
+      for (const p of [...(positionsHere?.trades ?? []), ...openHere]) {
         const time = snap(p.entryTime);
         if (time !== null) list.push({ time, position: p.side === 1 ? "belowBar" : "aboveBar", shape: p.side === 1 ? "arrowUp" : "arrowDown", color: p.side === 1 ? "#22c55e" : "#f43f5e", text: p.side === 1 ? "BUY" : "SELL" });
       }
@@ -90,7 +106,7 @@ export default function GoldChart({ height = 360, compact = false }: { height?: 
       }
       markers.current.setMarkers(list.sort((a, b) => (a.time as number) - (b.time as number)));
     }
-  }, [symbol, bars, ema20, ema50, positionsHere?.positions, positionsHere?.trades]);
+  }, [symbol, bars, ema20, ema50, openHere, positionsHere?.trades]);
 
   // Vue par défaut : les dernières bougies seulement (zoom et défilement libres ensuite).
   useEffect(() => {

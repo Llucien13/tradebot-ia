@@ -12,7 +12,7 @@ import { Panel, Pill } from "./ui";
 const eur = (v: number, signed = false) => `${signed && v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toLocaleString("fr-FR", { maximumFractionDigits: 0 })} €`;
 const tone = (v: number) => v > 0 ? "text-emerald-400" : v < 0 ? "text-rose-400" : "text-violet-100/70";
 
-function useReference(): { ref: ReferenceSummary | null; loading: boolean; error: string } {
+export function useReference(): { ref: ReferenceSummary | null; loading: boolean; error: string } {
   const { data, error } = useOverview();
   return { ref: data?.reference ?? null, loading: !data && !error, error };
 }

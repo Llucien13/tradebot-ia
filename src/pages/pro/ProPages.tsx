@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { BarChart3, Bell, BookOpen, ChevronRight, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import GoldChart from "@/components/pro/GoldChart";
@@ -8,7 +8,7 @@ import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, Ftmo
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
-import { DetailsLink, LastTradesSimple, MyAccount, OpenNowSimple, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink } from "@/components/pro/reference";
+import { DetailsLink, LastTradesSimple, MyAccount, OpenNowSimple, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink, useReference } from "@/components/pro/reference";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -50,11 +50,17 @@ const CHART_MARKETS = [
 export function ProChart() {
   const { slot, setSlot } = useCloud();
   const active = CHART_MARKETS.find(m => m.slot === slot)?.slot;
+  const { chartSymbol } = useCloud();
+  const { ref } = useReference();
+  // Toutes les positions du compte 80k sur ce marché (ex. l'or : Or M15 et Or H1), pas seulement le sous-compte choisi.
+  const chartPositions = useMemo(() => (ref?.positions ?? []).filter(p => p.symbol === chartSymbol)
+    .map(p => ({ side: p.side, entry: p.entry, sl: p.sl, tp: p.tp, entryTime: p.entryTime, label: p.label })), [ref, chartSymbol]);
   useEffect(() => { if (!active) setSlot("mix-gold"); }, [active, setSlot]);
   return <>
-    <div className="flex flex-wrap gap-2">{CHART_MARKETS.map(m => <button key={m.slot} onClick={() => setSlot(m.slot)}
-      className={`min-h-11 rounded-xl border px-4 text-sm ${active === m.slot ? "border-violet-400/60 bg-violet-600/40 text-white" : "border-violet-500/20 text-violet-100/80 hover:bg-white/5"}`}>{m.label}</button>)}</div>
-    <GoldChart height={480} />
+    <div className="grid grid-cols-4 gap-2">{CHART_MARKETS.map(m => <button key={m.slot} onClick={() => setSlot(m.slot)}
+      className={`min-h-11 rounded-xl border px-1 text-sm ${active === m.slot ? "border-violet-400/60 bg-violet-600/40 text-white" : "border-violet-500/20 text-violet-100/80 hover:bg-white/5"}`}>{m.label}</button>)}</div>
+    <GoldChart height={480} positions={chartPositions} />
+    {chartPositions.length > 0 && <p className="text-xs text-violet-100/70">{chartPositions.length} position{chartPositions.length > 1 ? "s" : ""} ouverte{chartPositions.length > 1 ? "s" : ""} sur ce marché (toutes stratégies du compte 80k) : ligne pointillée = entrée, rouge = SL, verte = TP.</p>}
   </>;
 }
 
