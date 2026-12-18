@@ -256,12 +256,11 @@ export function MonthCalendar({ defaultScope = "account" }: { defaultScope?: "al
   </Panel>;
 }
 
-/** Choix de la taille de compte (20k / 40k / 80k), commun à toute l'appli. */
+/** Taille de compte : fixée à 80k depuis le 18/12/2026 (taille du challenge visé). Les comptes 20k / 40k
+ *  continuent de tourner en PAPER mais ne sont plus affichés ; un ancien choix 20k / 40k est ramené à 80k. */
 export function SizePicker({ tier, onPick }: { tier: Tier; onPick: (t: Tier) => void }) {
-  return <div role="tablist" aria-label="Taille du compte" className="flex shrink-0 rounded-full border border-violet-500/20 bg-[#15102a]/90 p-0.5">
-    {TIERS.map(t => <button key={t} role="tab" aria-selected={t === tier} onClick={() => onPick(t)}
-      className={`min-h-9 rounded-full px-2.5 text-xs font-medium transition ${t === tier ? "bg-violet-600/70 text-white" : "text-violet-200/70 hover:text-white"}`}>{t / 1000}k</button>)}
-  </div>;
+  useEffect(() => { if (tier !== 80000) onPick(80000); }, [tier, onPick]);
+  return null;
 }
 
 /** Choix du compte affiché : une stratégie (même taille partout), puis la paire pour le range asiatique. */

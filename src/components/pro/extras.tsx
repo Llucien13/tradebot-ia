@@ -302,7 +302,7 @@ export function StrategyOverview() {
   const simple = (key: string, label: string) => { const r = byKey.get(key); if (!r) return null; const [k] = OVERVIEW_NAV[key]; return <Line key={key} label={label} r={r} on={nav?.def.key === k} onPick={() => pick(k)} verdict={verdictOf(r)} />; };
   const ranges = RANGE_KEYS.map(k => byKey.get(k)).filter((r): r is NonNullable<typeof r> => !!r);
   const main = [byKey.get("gold-m15"), byKey.get("gold-h1"), byKey.get("eurusd-h4"), ...ranges].filter((r): r is NonNullable<typeof r> => !!r);
-  const variants = ["gold-m15-075", "mix"].some(k => byKey.has(k));
+  const variants = byKey.has("mix");
   return <Panel title="Bilan par stratégie" icon={BarChart3} action={<SizePicker tier={tier} onPick={t => setSlot(nav ? slotFor(nav.def.key, t, nav.index) : slotFor("gold-m15", t))} />}>
     {error && <p className="text-sm text-rose-300">{error}</p>}
     {!error && !o && <p className="text-sm text-violet-100/60">Chargement…</p>}
@@ -320,8 +320,7 @@ export function StrategyOverview() {
             onPick={() => { if (!rangeOpen) pick("range", nav?.def.key === "range" ? nav.index : 0); setRangeOpen(!rangeOpen); }} />}
           {rangeOpen && RANGE_KEYS.map((k, i) => { const r = byKey.get(k); return r ? <Line key={k} sub label={["USD/JPY", "GBP/USD", "EUR/USD"][i]} r={r} verdict={verdictOf(r)} on={nav?.def.key === "range" && nav.index === i} onPick={() => pick("range", i)} /> : null; })}
           <Line label="Total" r={addRows(main)} bold />
-          {variants && <tr><td colSpan={5} className="pt-4 pb-1 pl-1 text-[11px] uppercase tracking-wide text-violet-300/70">Variantes (non additionnées)</td></tr>}
-          {simple("gold-m15-075", "Or M15 0,75 %")}
+          {variants && <tr><td colSpan={5} className="pt-4 pb-1 pl-1 text-[11px] uppercase tracking-wide text-violet-300/70">Compte FTMO (les 6 ensemble)</td></tr>}
           {simple("mix", "Tout-en-un")}
         </tbody>
       </table>

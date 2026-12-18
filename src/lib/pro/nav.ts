@@ -22,7 +22,6 @@ export const NAV: NavDef[] = [
     40000: ["asia-usdjpy-40k", "asia-gbpusd-40k", "asia-eurusd-40k"],
     80000: ["asia-usdjpy-80k", "asia-gbpusd-80k", "asia-eurusd-80k"],
   } },
-  { key: "gold-m15-075", label: "Or M15 0,75 %", slots: t("20k-075", "40k-075", "80k-075"), variant: true },
   { key: "mix", label: "Tout-en-un", slots: t("combo-mix20", "combo-mix40", "combo-mix"), variant: true },
 ];
 

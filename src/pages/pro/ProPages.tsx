@@ -238,9 +238,6 @@ export function ProMore() {
   const items = [
     { to: "/details", label: "Détail de mon compte (stratégies, calendrier, FTMO)", icon: BarChart3 },
     { to: "/trading", label: "Trading détaillé (vue MT5)", icon: ScrollText },
-    { to: "/positions", label: "Positions", icon: Layers },
-    { to: "/statistiques", label: "Statistiques", icon: BarChart3 },
-    { to: "/journal", label: "Journal", icon: BookOpen },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
     { to: "/comptes", label: "Comptes de test", icon: Layers },
     { to: "/notifications", label: "Historique des notifications", icon: Bell },
