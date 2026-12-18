@@ -275,7 +275,7 @@ export function BotHealth() {
   return <span title={age == null ? "Dernier passage inconnu" : `Dernier passage du bot il y a ${age} min`}
     className={`flex min-h-10 items-center gap-1.5 rounded-xl border px-2.5 text-xs ${ok ? "border-emerald-400/30 text-emerald-300" : age == null ? "border-violet-500/20 text-violet-200/60" : "border-rose-400/40 bg-rose-500/10 text-rose-200"}`}>
     <span className={`h-2 w-2 rounded-full ${ok ? "bg-emerald-400" : age == null ? "bg-violet-300/40" : "animate-pulse bg-rose-500"}`} />
-    <span className="hidden sm:inline">{age == null ? "Bot …" : ok ? "Bot actif ·" : "Bot arrêté ?"}</span>{age == null ? "" : `${age} min`}
+    <span>{age == null ? "Bot …" : ok ? "Bot actif" : "Bot arrêté ?"}</span>
   </span>;
 }
 

@@ -25,8 +25,7 @@ function Logo() {
       <span className="h-4 w-2.5 rounded-sm bg-violet-500" /><span className="h-7 w-2.5 rounded-sm bg-violet-400" /><span className="h-10 w-2.5 rounded-sm bg-fuchsia-400" />
     </span>
     <span className="leading-tight">
-      <span className="flex items-center gap-2 text-lg font-bold text-white">TradeBot IA <span className="rounded-md bg-violet-600 px-1.5 py-0.5 text-[10px] font-semibold">{RELEASE}</span></span>
-      <span className="text-xs text-violet-200/70">Monitoring PRO</span>
+      <span className="text-lg font-bold text-white">TradeBot IA</span>
     </span>
   </span>;
 }

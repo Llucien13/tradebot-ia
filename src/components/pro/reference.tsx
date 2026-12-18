@@ -124,9 +124,22 @@ export function TestAccountsLink() {
 
 const MARKET: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "GBP/USD": "Livre / Dollar", "USD/JPY": "Dollar / Yen" };
 const marketOf = (symbol: string) => MARKET[symbol] ?? symbol;
+function SideTag({ side }: { side: number }) {
+  return <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${side === 1 ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"}`}>{side === 1 ? "Achat" : "Vente"}</span>;
+}
 const shortDate = (time: number) => new Date(time).toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Bloc 1 : où j'en suis. Un grand chiffre, aujourd'hui / semaine, une barre vers l'objectif FTMO. */
+/** Barre de règle FTMO : libellé, valeur, barre de progression et phrase claire en dessous. */
+function RuleBar({ label, value, ratio, note, color }: { label: string; value: string; ratio: number; note: string; color: string }) {
+  const r = Math.max(0, Math.min(1, ratio));
+  return <div>
+    <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-white">{label}</span><span className="text-sm font-semibold tabular-nums text-white">{value}</span></div>
+    <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${color}`} style={{ width: `${r * 100}%` }} /></div>
+    <p className="mt-1 text-xs text-violet-100/70">{note}</p>
+  </div>;
+}
+
+/** Bloc 1 : où j'en suis. Un grand chiffre, aujourd'hui / semaine, et les 3 règles FTMO en clair. */
 export function MyAccount() {
   const { ref, loading, error } = useReference();
   if (error) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-rose-300">{error}</p></Panel>;
@@ -134,25 +147,31 @@ export function MyAccount() {
   if (!ref.configured) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-violet-100/70">Le compte 80k n’est pas encore créé (Plus → Comptes de test → Tout-en-un 80k → Créer les sous-comptes).</p></Panel>;
   const result = ref.equity - ref.capital, pctv = result / ref.capital * 100;
   const today = ref.periods.today.net + ref.floating, week = ref.periods.week.net + ref.floating;
-  const progress = Math.max(0, Math.min(1, result / ref.ftmo.target));
-  const dayUsed = Math.max(0, Math.min(1, ref.ftmo.dayResult / ref.ftmo.dayLimit));
+  const target = ref.ftmo.target, dayMax = -ref.ftmo.dayLimit, totalMax = -ref.ftmo.maxLossLimit;
+  const dayLoss = Math.max(0, -ref.ftmo.dayResult), totalLoss = Math.max(0, -result);
+  const danger = (used: number, max: number) => used / max >= 0.6 ? "bg-rose-500" : used / max >= 0.3 ? "bg-amber-400" : "bg-emerald-500";
   return <section className="rounded-2xl border border-violet-500/20 bg-[#15102a]/90 p-5">
     <div className="flex items-center justify-between gap-2">
-      <p className="text-sm text-violet-200/70">Mon compte FTMO · 80 000 €</p>
-      <Pill tone={ref.running ? "green" : "amber"}>{ref.running ? "bot en marche" : "bot en pause"}</Pill>
+      <p className="text-base font-semibold text-white">Mon compte FTMO 80 000 €</p>
+      {!ref.running && <Pill tone="amber">bot en pause</Pill>}
     </div>
-    <p className={`mt-2 text-4xl font-bold tabular-nums ${tone(result)}`}>{eur(result, true)}</p>
-    <p className={`text-sm tabular-nums ${tone(result)}`}>{pctv >= 0 ? "+" : "−"}{Math.abs(pctv).toFixed(2).replace(".", ",")} % depuis le début</p>
-    <div className="mt-4 grid grid-cols-2 gap-3">
-      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs text-violet-200/60">Aujourd’hui</p><p className={`text-xl font-semibold tabular-nums ${tone(today)}`}>{eur(today, true)}</p></div>
-      <div className="rounded-xl bg-black/20 p-3"><p className="text-xs text-violet-200/60">Cette semaine</p><p className={`text-xl font-semibold tabular-nums ${tone(week)}`}>{eur(week, true)}</p></div>
+    <p className="mt-4 text-sm text-violet-100/80">Résultat depuis le début</p>
+    <p className={`text-5xl font-bold tabular-nums ${tone(result)}`}>{eur(result, true)}</p>
+    <p className={`mt-1 text-base tabular-nums ${tone(result)}`}>{pctv >= 0 ? "+" : "−"}{Math.abs(pctv).toFixed(2).replace(".", ",")} %</p>
+    <div className="mt-5 grid grid-cols-2 gap-3">
+      <div className="rounded-xl bg-black/25 p-3"><p className="text-sm text-violet-100/80">Aujourd’hui</p><p className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone(today)}`}>{eur(today, true)}</p></div>
+      <div className="rounded-xl bg-black/25 p-3"><p className="text-sm text-violet-100/80">Cette semaine</p><p className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone(week)}`}>{eur(week, true)}</p></div>
     </div>
-    <div className="mt-4">
-      <div className="flex justify-between text-xs"><span className="text-violet-100/80">Objectif FTMO : +{eur(ref.ftmo.target)}</span><span className="tabular-nums text-violet-100/80">{Math.round(progress * 100)} %</span></div>
-      <div className="mt-1 h-3 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress * 100}%` }} /></div>
+    <div className="mt-6 space-y-4 border-t border-white/10 pt-4">
+      <p className="text-sm font-semibold uppercase tracking-wide text-violet-200">Règles FTMO</p>
+      <RuleBar label="Objectif (+10 %)" value={`+${eur(target)}`} ratio={result / target} color="bg-emerald-500"
+        note={result >= target ? "Objectif atteint 🎉" : `Il reste ${eur(target - result)} à gagner.`} />
+      <RuleBar label="Perte max du jour (−5 %)" value={`−${eur(dayMax)}`} ratio={dayLoss / dayMax} color={danger(dayLoss, dayMax)}
+        note={dayLoss === 0 ? "Aucune perte aujourd’hui." : `Perdu aujourd’hui : ${eur(dayLoss)} · marge restante ${eur(dayMax - dayLoss)}.`} />
+      <RuleBar label="Perte max totale (−10 %)" value={`−${eur(totalMax)}`} ratio={totalLoss / totalMax} color={danger(totalLoss, totalMax)}
+        note={totalLoss === 0 ? "Le compte est au-dessus de son départ." : `Marge restante avant échec : ${eur(totalMax - totalLoss)}.`} />
     </div>
-    {dayUsed >= 0.4 && <p role="alert" className="mt-3 rounded-xl border border-rose-400/30 bg-rose-500/10 p-2 text-xs text-rose-100">⚠️ Perte du jour : {eur(ref.ftmo.dayResult, true)} (limite FTMO {eur(ref.ftmo.dayLimit)}).</p>}
-    <p className="mt-3 text-[11px] text-violet-200/50">Compte virtuel (PAPER). Aujourd’hui et semaine incluent les positions encore ouvertes.</p>
+    <p className="mt-4 text-xs text-violet-100/60">Compte virtuel : aucun argent réel. Les montants incluent les positions encore ouvertes.</p>
   </section>;
 }
 
@@ -163,10 +182,10 @@ export function OpenNowSimple() {
   return <Panel title={ref.positions.length ? `Ouvert maintenant (${ref.positions.length})` : "Ouvert maintenant"} icon={Layers}>
     {!ref.positions.length ? <p className="text-sm text-violet-100/60">Rien d’ouvert. Le bot attend un signal.</p> :
       <ul className="divide-y divide-white/5">{ref.positions.map(p => <li key={`${p.slot}-${p.entryTime}`} className="flex items-center justify-between gap-3 py-2.5">
-        <span className="text-sm text-white">{marketOf(p.symbol)} <span className={p.side === 1 ? "text-emerald-400" : "text-rose-400"}>· {p.side === 1 ? "achat" : "vente"}</span></span>
-        <span className={`text-base font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
+        <span className="flex items-center gap-2 text-base text-white">{marketOf(p.symbol)} <SideTag side={p.side} /></span>
+        <span className={`text-lg font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
       </li>)}</ul>}
-    <p className="mt-2 text-[11px] text-violet-200/50">Tout est fermé automatiquement le vendredi à 21 h 45 (Paris) : rien ne reste ouvert le week-end.</p>
+    <p className="mt-2 text-[11px] text-violet-200/50">Tout est fermé automatiquement le vendredi vers 22 h : rien ne reste ouvert le week-end.</p>
   </Panel>;
 }
 
@@ -179,8 +198,8 @@ export function LastTradesSimple() {
   return <Panel title="Derniers trades terminés" icon={History}>
     {!list.length ? <p className="text-sm text-violet-100/60">Aucun trade terminé pour l’instant.</p> :
       <ul className="divide-y divide-white/5">{list.map((t, i) => <li key={`${t.exitTime}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
-        <span className="min-w-0"><span className="block text-sm text-white">{t.pnl > 0 ? "✅" : "❌"} {marketOf(t.symbol)} · {t.side === 1 ? "achat" : "vente"}</span><span className="block text-[11px] text-violet-200/60">{shortDate(t.exitTime)}</span></span>
-        <span className={`shrink-0 text-base font-semibold tabular-nums ${tone(t.pnl)}`}>{eur(t.pnl, true)}</span>
+        <span className="min-w-0"><span className="flex items-center gap-2 text-base text-white">{marketOf(t.symbol)} <SideTag side={t.side} /></span><span className="block text-xs text-violet-100/70">{shortDate(t.exitTime)}</span></span>
+        <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-semibold tabular-nums ${t.pnl > 0 ? "bg-emerald-500/10" : "bg-rose-500/10"}`}><span className={tone(t.pnl)}>{eur(t.pnl, true)}</span></span>
       </li>)}</ul>}
     {ref.trades.length > 5 && <button onClick={() => setAll(v => !v)} className="mt-2 min-h-10 w-full rounded-xl border border-violet-500/20 text-xs text-violet-200 hover:bg-white/5">{all ? "Voir moins" : `Voir les ${ref.trades.length} derniers`}</button>}
   </Panel>;
