@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronRight, History, Layers, ListChecks, Trophy } from "lucide-react";
+import { Activity, ChevronRight, Flag, History, Layers, ListChecks, Trophy } from "lucide-react";
+import { verdictOf, type VerdictLevel } from "@/lib/pro/expectations";
 import { useOverview } from "@/lib/pro/use-overview";
 import { dateTime, exitLabels } from "@/lib/pro/metrics";
-import type { RefPeriod, ReferenceSummary } from "@/lib/pro/reference";
+import type { RefPeriod, ReferenceSummary, StatusTone } from "@/lib/pro/reference";
 import { Panel, Pill } from "./ui";
 
 // Accueil centré sur UN compte de référence (11/12/2026) : le Tout-en-un 80k à 0,25 %, configuration visée pour FTMO.
@@ -202,6 +203,56 @@ export function LastTradesSimple() {
         <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-semibold tabular-nums ${t.pnl > 0 ? "bg-emerald-500/10" : "bg-rose-500/10"}`}><span className={tone(t.pnl)}>{eur(t.pnl, true)}</span></span>
       </li>)}</ul>}
     {ref.trades.length > 5 && <button onClick={() => setAll(v => !v)} className="mt-2 min-h-10 w-full rounded-xl border border-violet-500/20 text-xs text-violet-200 hover:bg-white/5">{all ? "Voir moins" : `Voir les ${ref.trades.length} derniers`}</button>}
+  </Panel>;
+}
+
+const TONE_DOT: Record<StatusTone, string> = { green: "bg-emerald-400", amber: "bg-amber-400", gray: "bg-slate-400", violet: "bg-violet-400" };
+
+/** « Pourquoi rien ne s'ouvre ? » : ce que fait chaque stratégie du compte 80k en ce moment. */
+export function BotNow() {
+  const { ref } = useReference();
+  if (!ref?.configured || !ref.strategies.every(s => s.status)) return null;
+  return <Panel title="Ce que fait le bot maintenant" icon={Activity}>
+    <ul className="divide-y divide-white/5">{ref.strategies.map(s => <li key={s.key} className="flex items-start gap-3 py-2.5">
+      <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${TONE_DOT[s.status.tone]}`} aria-hidden="true" />
+      <span className="min-w-0"><span className="block text-sm font-semibold text-white">{s.label}</span><span className="block text-sm text-violet-100/80">{s.status.text}</span></span>
+    </li>)}</ul>
+  </Panel>;
+}
+
+const GOAL_DAYS = 90, GOAL_TRADES = 150;
+const LEVEL_TXT: Record<VerdictLevel, string> = { ok: "conforme", warn: "sous les tests", bad: "à surveiller", wait: "trop tôt" };
+
+/** Suivi des conditions fixées le 18/12/2026 pour passer au réel (challenge FTMO vers mars-avril). */
+export function ReadyForLive() {
+  const { ref } = useReference();
+  if (!ref?.configured || !ref.readiness) return null;
+  const { since, days, trades } = ref.readiness;
+  const verdicts = ref.strategies.map(s => ({ s, v: verdictOf({ key: s.key, wins: s.wins, losses: s.losses, streak: s.streak }) }));
+  const count = (l: VerdictLevel) => verdicts.filter(x => x.v?.level === l).length;
+  const problems = verdicts.filter(x => x.v && (x.v.level === "warn" || x.v.level === "bad"));
+  const judged = count("ok") + problems.length;
+  const resultsOk = problems.length === 0 && judged >= 4;
+  const due = since == null ? null : new Date(since + GOAL_DAYS * 86_400_000).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric" });
+  const daysOk = days >= GOAL_DAYS, tradesOk = trades >= GOAL_TRADES;
+  const all = daysOk && tradesOk && resultsOk;
+  const Row = ({ ok, label, value, ratio, note }: { ok: boolean; label: string; value: string; ratio: number; note: string }) => <div>
+    <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-white">{ok ? "✔ " : ""}{label}</span><span className="text-sm font-semibold tabular-nums text-white">{value}</span></div>
+    <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${ok ? "bg-emerald-500" : "bg-violet-400"}`} style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>
+    <p className="mt-1 text-xs text-violet-100/70">{note}</p>
+  </div>;
+  return <Panel title="Prêt pour le réel ?" icon={Flag}>
+    <div className="space-y-4">
+      <Row ok={daysOk} label="3 mois en compte virtuel" value={`${days} / ${GOAL_DAYS} jours`} ratio={days / GOAL_DAYS} note={daysOk ? "Durée atteinte." : due ? `Atteint vers le ${due}.` : "Pas encore de trade."} />
+      <Row ok={tradesOk} label="Assez de trades pour juger" value={`${trades} / ${GOAL_TRADES}`} ratio={trades / GOAL_TRADES} note={tradesOk ? "Nombre atteint." : `Encore ${GOAL_TRADES - trades} trades.`} />
+      <div>
+        <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-white">{resultsOk ? "✔ " : ""}Résultats conformes aux tests</span><span className="text-sm font-semibold text-white">{count("ok")} / {verdicts.length}</span></div>
+        <ul className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">{verdicts.map(({ s, v }) => <li key={s.key} className="flex items-center gap-1.5 text-xs text-violet-100/80">
+          <span className={`h-2 w-2 shrink-0 rounded-full ${v?.level === "ok" ? "bg-emerald-400" : v?.level === "warn" ? "bg-amber-400" : v?.level === "bad" ? "bg-rose-500" : "bg-slate-400"}`} aria-hidden="true" />{s.label} : {v ? LEVEL_TXT[v.level] : "—"}</li>)}</ul>
+        <p className="mt-1 text-xs text-violet-100/70">{problems.length ? `À regarder : ${problems.map(x => x.s.label).join(", ")}.` : judged >= 4 ? "Aucune stratégie en dehors des tests." : "Il faut une vingtaine de trades par stratégie pour juger."}</p>
+      </div>
+      <p className={`rounded-xl p-3 text-sm ${all ? "border border-emerald-400/30 bg-emerald-500/10 text-emerald-100" : "border border-white/10 bg-black/20 text-violet-100/80"}`}>{all ? "Les 3 conditions sont remplies : on peut préparer la démo FTMO puis le challenge." : "Pas encore : le bot continue en compte virtuel. Il restera aussi la démo FTMO (4 à 6 semaines) avant le vrai challenge."}</p>
+    </div>
   </Panel>;
 }
 
