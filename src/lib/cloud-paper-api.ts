@@ -1,4 +1,7 @@
-import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
+// Seul le module de connexion de Supabase est chargé (allègement du 23/12/2026) : l'application ne lit jamais la base
+// directement, tout passe par /api. supabase-js complet ajoutait stockage, temps réel et requêtes SQL inutiles.
+import { AuthClient, type Session } from "@supabase/auth-js";
+type SupabaseClient = { auth: InstanceType<typeof AuthClient> };
 import { z } from "zod";
 import { accountInputSchema, paperCapitalSchema, paperStateSchema } from "@/lib/paper/model";
 import { goldCapitalSchema, goldRulesSchema, goldSlotSchema, goldStateSchema, type GoldSlot } from "@/lib/paper/gold-m15-model";
@@ -78,15 +81,17 @@ async function cloudAuthClient(): Promise<SupabaseClient> {
       } catch {
         throw new Error("Le stockage de session est indisponible dans ce navigateur.");
       }
-      return createClient(url, anonKey, {
-        auth: {
-          autoRefreshToken: true,
-          detectSessionInUrl: false,
-          persistSession: true,
-          storage,
-          storageKey,
-        },
-      });
+      // Mêmes réglages que createClient de supabase-js (adresse /auth/v1, clé publique en en-tête, même clé de stockage) :
+      // la session déjà enregistrée sur l'iPhone et le PC reste valable.
+      return { auth: new AuthClient({
+        url: `${url.replace(/\/+$/, "")}/auth/v1`,
+        headers: { Authorization: `Bearer ${anonKey}`, apikey: anonKey },
+        autoRefreshToken: true,
+        detectSessionInUrl: false,
+        persistSession: true,
+        storage,
+        storageKey,
+      }) };
     }).catch(error => {
       cloudClientPending = null;
       throw error;

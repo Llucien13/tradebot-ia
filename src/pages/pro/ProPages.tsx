@@ -1,7 +1,14 @@
-import { useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { BarChart3, Bell, BookOpen, ChevronRight, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
-import GoldChart from "@/components/pro/GoldChart";
+import type { ChartPosition } from "@/components/pro/GoldChart";
+// Graphique (lightweight-charts, ~180 Ko) chargé seulement sur les pages qui l'affichent : l'accueil s'ouvre plus vite.
+const LazyGoldChart = lazy(() => import("@/components/pro/GoldChart"));
+function GoldChart(props: { height?: number; compact?: boolean; positions?: ChartPosition[] }) {
+  return <Suspense fallback={<div role="status" style={{ height: props.height ?? 360 }} className="flex items-center justify-center rounded-2xl border border-violet-500/15 bg-[#15102a]/90 text-sm text-violet-100/60">Chargement du graphique…</div>}>
+    <LazyGoldChart {...props} />
+  </Suspense>;
+}
 import { EngineControl, MonthCalendar, PerformancePanel, PositionsList, StatCards, StrategyStats, SystemStatus, TradesList, useGoldMetrics } from "@/components/pro/widgets";
 import { Empty, Panel, Row } from "@/components/pro/ui";
 import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, FtmoChallenge, NotificationHistory, StrategyOverview, NotificationsBanner, NotificationsPanel, SwingTrialPanel } from "@/components/pro/extras";

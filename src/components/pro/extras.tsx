@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AreaSeries, ColorType, createChart, LineStyle, type IChartApi, type ISeriesApi, type UTCTimestamp } from "lightweight-charts";
+import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { BarChart3, Bell, BellOff, BellRing, ChevronDown, FlaskConical, Layers, Download, Flag, LineChart, Printer } from "lucide-react";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { toParisChartTime } from "@/lib/pro/candles";
@@ -127,9 +127,13 @@ export function EquityChart({ height = 220 }: { height?: number }) {
     return [...byTime.entries()].sort((a, b) => a[0] - b[0]).map(([time, value]) => ({ time: time as UTCTimestamp, value }));
   }, [gold?.equity]);
 
+  const [ready, setReady] = useState(0);
   useEffect(() => {
-    if (!box.current) return;
-    const instance = createChart(box.current, {
+    // Bibliothèque du graphique chargée à la demande (23/12/2026) : elle ne pèse plus sur l'ouverture de l'accueil.
+    let instance: IChartApi | null = null, dead = false;
+    void import("lightweight-charts").then(({ AreaSeries, ColorType, createChart }) => {
+    if (dead || !box.current) return;
+    instance = createChart(box.current, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: "#b8aedc", fontSize: 11, attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: "rgba(139,92,246,0.07)" } },
@@ -139,7 +143,9 @@ export function EquityChart({ height = 220 }: { height?: number }) {
     });
     series.current = instance.addSeries(AreaSeries, { lineColor: "#a78bfa", topColor: "rgba(139,92,246,0.35)", bottomColor: "rgba(139,92,246,0.02)", lineWidth: 2, priceLineVisible: false });
     chart.current = instance;
-    return () => { instance.remove(); chart.current = null; series.current = null; };
+    setReady(n => n + 1);
+    });
+    return () => { dead = true; instance?.remove(); chart.current = null; series.current = null; };
   }, []);
 
   useEffect(() => {
@@ -147,10 +153,10 @@ export function EquityChart({ height = 220 }: { height?: number }) {
     if (!s || !gold) return;
     s.setData(data);
     s.priceScale().applyOptions({ autoScale: true });
-    const lines = [s.createPriceLine({ price: gold.account.initialCapital, color: "rgba(233,229,255,0.45)", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "Départ" })];
+    const lines = [s.createPriceLine({ price: gold.account.initialCapital, color: "rgba(233,229,255,0.45)", lineWidth: 1, lineStyle: 1, axisLabelVisible: false, title: "Départ" })];
     chart.current?.timeScale().fitContent();
     return () => { for (const l of lines) s.removePriceLine(l); };
-  }, [data, gold]);
+  }, [data, gold, ready]);
 
   const last = data[data.length - 1]?.value;
   const peak = data.reduce((m, p) => Math.max(m, p.value), gold?.account.initialCapital ?? 0);
