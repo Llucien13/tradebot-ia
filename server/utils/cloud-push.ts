@@ -5,6 +5,7 @@ import { serviceRequest } from "./cloud-paper";
 import { GOLD_SLOT_LABEL, GOLD_SLOT_SHORT, GOLD_SLOTS, type GoldM15State, type GoldSlot } from "../../src/lib/paper/gold-m15-model";
 import { exitLabels } from "../../src/lib/pro/metrics";
 import { computeOverview, STRATEGY_ROWS, strategyOfSlot } from "../../src/lib/pro/overview";
+import { computeReference } from "../../src/lib/pro/reference";
 
 // Notifications Web Push (iPhone en application d'écran d'accueil, PC). PAPER uniquement, LIVE OFF.
 // La clé VAPID est dérivée côté serveur d'un secret déjà présent (VAPID_PRIVATE_KEY si défini,
@@ -234,9 +235,10 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
   // Notification courte : nom de la stratégie, montant du plus petit compte classique (20k en général), multiplicateur des autres tailles.
   const pick = <T extends { slot: GoldSlot }>(group: T[]) => {
     const info = group.map(g => ({ g, s: strategyOfSlot(g.slot) }));
-    const ref = info.filter(x => x.s && !x.s.inMix).sort((x, y) => x.s!.tier - y.s!.tier)[0] ?? info.sort((x, y) => (x.s?.tier ?? 0) - (y.s?.tier ?? 0))[0];
+    // Depuis le 23/12/2026 : montant du compte de référence (Tout-en-un 80k, sous-comptes mix-*), celui que Lucien suit.
+    const ref = info.find(x => x.s?.inMix && x.s.tier === 80000) ?? info.filter(x => x.s && !x.s.inMix).sort((x, y) => x.s!.tier - y.s!.tier)[0] ?? info.sort((x, y) => (x.s?.tier ?? 0) - (y.s?.tier ?? 0))[0];
     const tiers = [...new Set(info.filter(x => x.s && !x.s.inMix).map(x => x.s!.tier))].sort((x, y) => x - y);
-    return { ref: ref.g, name: ref.s?.def.short ?? marketName(ref.g.slot), tier: ref.s?.tier ?? 20000, tiers };
+    return { ref: ref.g, name: ref.s?.def.short ?? marketName(ref.g.slot), tier: ref.s?.tier ?? 20000, tiers: ref.s?.inMix ? [] : tiers, mix: !!ref.s?.inMix };
   };
   const scale = (tier: number, tiers: number[]) => tiers.filter(t => t !== tier).map(t => `×${t / tier} en ${t / 1000}k`).join(", ");
   for (const [id, group] of opens) {
@@ -248,11 +250,11 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
     });
   }
   for (const [id, group] of closes) {
-    const { ref, name, tier, tiers } = pick(group); const t = ref.t, sym = symbolOf.get(id);
+    const { ref, name, tier, tiers, mix } = pick(group); const t = ref.t, sym = symbolOf.get(id);
     const others = scale(tier, tiers);
     messages.push({
       title: `${t.pnlEUR > 0 ? "✅" : "❌"} ${name} · ${eur(t.pnlEUR, true)}`,
-      body: `${t.side === 1 ? "Achat" : "Vente"} ${px(t.entry, sym)} → ${px(t.exit, sym)} · ${exitLabels[t.reason]} · compte ${tier / 1000}k${others ? ` (${others})` : ""} (PAPER)`,
+      body: `${t.side === 1 ? "Achat" : "Vente"} ${px(t.entry, sym)} → ${px(t.exit, sym)} · ${exitLabels[t.reason]} · ${mix ? "compte FTMO 80k" : `compte ${tier / 1000}k${others ? ` (${others})` : ""}`} (PAPER)`,
       tag: `close-${id}`,
     });
   }
@@ -262,7 +264,22 @@ export function accountsCycleMessages(list: AccountCycle[], summary: boolean, no
 }
 
 /** Résumé du soir : une ligne par stratégie active aujourd'hui (comptes 20k), puis semaine et total. */
+/**
+ * Bilan du soir (23/12/2026) : celui du compte FTMO 80k (Tout-en-un), le vendredi c'est le bilan de la semaine.
+ * Sans compte Tout-en-un, ancien bilan par taille de compte.
+ */
 export function overviewSummaryMessage(states: Partial<Record<GoldSlot, { state: GoldM15State; running: boolean } | null>>, now: number): PushMessage {
+  const ref = computeReference(states, now);
+  if (ref.configured) {
+    const friday = new Date(now).getUTCDay() === 5;
+    const p = friday ? ref.periods.week : ref.periods.today;
+    const n = p.wins + p.losses, total = ref.equity - ref.capital, left = ref.ftmo.target - total;
+    return {
+      title: `${friday ? "📅 Bilan de la semaine" : "📊 Bilan du jour"} · ${eur(p.net, true)} (compte 80k)`,
+      body: `${n} trade${n > 1 ? "s" : ""} terminé${n > 1 ? "s" : ""} : ${p.wins} gagnant${p.wins > 1 ? "s" : ""}, ${p.losses} perdant${p.losses > 1 ? "s" : ""}${friday ? "" : ` · semaine ${eur(ref.periods.week.net, true)}`}\nTotal ${eur(total, true)} · ${left > 0 ? `objectif FTMO : il reste ${eur(left)}` : "objectif FTMO atteint"} · ${ref.positions.length} position${ref.positions.length > 1 ? "s" : ""} ouverte${ref.positions.length > 1 ? "s" : ""} (PAPER)`,
+      tag: `summary-${parisKey(now)}`,
+    };
+  }
   const tier = ([20000, 40000, 80000] as const).find(t => STRATEGY_ROWS.some(d => !d.variant && d.slots[t].every(s => states[s]))) ?? 20000;
   const o = computeOverview(states, tier, now);
   const active = o.rows.filter(r => !r.variant && r.configured && r.today !== 0);
@@ -274,4 +291,29 @@ export function overviewSummaryMessage(states: Partial<Record<GoldSlot, { state:
     body: `${lines.join("\n")}\nSemaine ${eur(o.total.week, true)} · Total ${eur(o.total.total, true)} · ${o.total.open} position${o.total.open > 1 ? "s" : ""} ouverte${o.total.open > 1 ? "s" : ""} (PAPER)`,
     tag: `summary-${parisKey(now)}`,
   };
+}
+
+/**
+ * Alerte « perte du jour » (23/12/2026) : compte FTMO 80k à −2 % (−1 600 €) sur la journée, positions ouvertes comprises,
+ * bien avant la limite FTMO de −5 %. Une seule alerte par jour (étiquette datée, vérifiée dans l'historique).
+ */
+export const DAY_LOSS_WARN = 0.02;
+export function dayLossWarning(states: Partial<Record<GoldSlot, { state: GoldM15State; running: boolean } | null>>, now: number): PushMessage | null {
+  const ref = computeReference(states, now);
+  if (!ref.configured) return null;
+  const warn = -ref.capital * DAY_LOSS_WARN;
+  if (ref.ftmo.dayResult > warn) return null;
+  return {
+    title: `⚠️ Perte du jour ${eur(ref.ftmo.dayResult, true)} (compte 80k)`,
+    body: `Plus de 2 % perdus aujourd'hui, positions ouvertes comprises. Limite FTMO : ${eur(ref.ftmo.dayLimit)} (5 %), il reste ${eur(ref.ftmo.dayResult - ref.ftmo.dayLimit)} de marge. Le bot continue selon ses règles. (PAPER)`,
+    tag: `daywarn-${parisKey(now)}`,
+  };
+}
+
+/** Vrai si une notification avec cette étiquette a déjà été envoyée (historique des 90 derniers jours). */
+export async function pushAlreadySent(settings: Settings, userId: string, tag: string): Promise<boolean> {
+  try {
+    const rows = await serviceRequest<unknown>(settings, `cloud_push_history?select=id&user_id=eq.${encodeURIComponent(userId)}&tag=eq.${encodeURIComponent(tag)}&limit=1`);
+    return Array.isArray(rows) && rows.length > 0;
+  } catch { return true; }
 }

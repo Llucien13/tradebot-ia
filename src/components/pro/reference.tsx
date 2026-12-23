@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Activity, ChevronRight, Flag, History, Layers, ListChecks, Trophy } from "lucide-react";
+import { Activity, ChevronRight, Flag, History, Layers, ListChecks, Scale, Trophy } from "lucide-react";
 import { verdictOf, type VerdictLevel } from "@/lib/pro/expectations";
+import DIST from "@/lib/pro/test-distribution.json";
 import { useOverview } from "@/lib/pro/use-overview";
 import { dateTime, exitLabels } from "@/lib/pro/metrics";
 import type { RefPeriod, ReferenceSummary, StatusTone } from "@/lib/pro/reference";
@@ -302,6 +303,56 @@ export function ReadyForLive() {
       </div>
       <p className={`rounded-xl p-3 text-sm ${all ? "border border-emerald-400/30 bg-emerald-500/10 text-emerald-100" : "border border-white/10 bg-black/20 text-violet-100/80"}`}>{all ? "Les 3 conditions sont remplies : on peut préparer la démo FTMO puis le challenge." : "Pas encore : le bot continue en compte virtuel. Il restera aussi la démo FTMO (4 à 6 semaines) avant le vrai challenge."}</p>
     </div>
+  </Panel>;
+}
+
+/** Part des périodes des tests (0..100) qui ont fait pire que `value`, d'après les percentiles enregistrés. */
+const worseShare = (pcts: number[], value: number) => { let k = 0; while (k < pcts.length && pcts[k] < value) k++; return Math.max(0, Math.min(100, k === 0 ? 0 : k - 1)); };
+
+/**
+ * « Est-ce normal ? » (23/12/2026) : les résultats récents du compte 80k comparés aux 3 ans de tests
+ * (même portefeuille, moteur de production). Répond à la question posée à chaque mauvaise passe.
+ */
+export function IsItNormal() {
+  const { ref } = useReference();
+  if (!ref?.configured) return null;
+  const keys = Object.keys(ref.days).sort();
+  if (!keys.length) return null;
+  // Jours ouvrés depuis le premier trade jusqu'à aujourd'hui (0 € les jours sans trade), en-cours compris aujourd'hui.
+  const series: number[] = [];
+  const todayKey = new Date().toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
+  for (let d = new Date(`${keys[0]}T12:00:00Z`); d.toISOString().slice(0, 10) <= todayKey; d = new Date(d.getTime() + 86_400_000)) {
+    if (d.getUTCDay() === 0 || d.getUTCDay() === 6) continue;
+    const k = d.toISOString().slice(0, 10);
+    series.push((ref.days[k]?.pnl ?? 0) + (k === todayKey ? ref.floating : 0));
+  }
+  let eq = 0, peak = 0;
+  for (const v of series) { eq += v; peak = Math.max(peak, eq); }
+  const dd = eq - peak;
+  const rows = ([1, 3, 5, 10] as const).filter(w => series.length >= w).map(w => {
+    const value = series.slice(-w).reduce((a, b) => a + b, 0);
+    return { w, value, worse: worseShare(DIST.windows[String(w) as "1"], value) };
+  });
+  const ddWorse = worseShare(DIST.drawdown, dd);
+  const worst = Math.min(ddWorse, ...rows.filter(r => r.value < 0).map(r => r.worse));
+  const verdict = dd >= 0 && rows.every(r => r.value >= 0) ? { t: "Tout va bien : le compte est à son plus haut.", c: "text-emerald-300" }
+    : worst >= 5 ? { t: "Normal : les tests ont souvent connu pire.", c: "text-emerald-300" }
+    : worst >= 1 ? { t: "Rare, mais déjà arrivé dans les tests.", c: "text-amber-300" }
+    : { t: "Plus mauvais que presque tout ce qu’ont vu les tests : à regarder de près.", c: "text-rose-300" };
+  const lbl = (w: number) => w === 1 ? "Aujourd’hui" : `${w} derniers jours`;
+  return <Panel title="Est-ce normal ?" icon={Scale}>
+    <p className={`text-base font-semibold ${verdict.c}`}>{verdict.t}</p>
+    <ul className="mt-3 divide-y divide-white/5 text-sm">
+      {rows.map(r => <li key={r.w} className="flex items-center justify-between gap-3 py-2">
+        <span className="text-violet-100/80">{lbl(r.w)} <b className={`tabular-nums ${tone(r.value)}`}>{eur(r.value, true)}</b></span>
+        <span className="text-right text-xs text-violet-100/70">{r.value >= 0 ? "positif" : `${r.worse} % des tests ont fait pire`}</span>
+      </li>)}
+      <li className="flex items-center justify-between gap-3 py-2">
+        <span className="text-violet-100/80">Baisse depuis le plus haut <b className={`tabular-nums ${tone(dd)}`}>{dd < 0 ? eur(dd, true) : "aucune"}</b></span>
+        <span className="text-right text-xs text-violet-100/70">{dd < 0 ? `${ddWorse} % du temps pire dans les tests` : "au plus haut"}</span>
+      </li>
+    </ul>
+    <p className="mt-2 text-xs text-violet-100/60">Comparaison avec 3 ans de tests du même compte (février 2024 à novembre 2026, {DIST.days} jours). Pire baisse vue dans les tests : {eur(DIST.drawdown[0], true)}, depuis un plus haut atteint après des gains.</p>
   </Panel>;
 }
 

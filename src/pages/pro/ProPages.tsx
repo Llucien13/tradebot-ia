@@ -15,7 +15,7 @@ import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, Ftmo
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
-import { BotNow, DetailsLink, LastTradesSimple, MyAccount, OpenNowSimple, ReadyForLive, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink, useReference } from "@/components/pro/reference";
+import { BotNow, DetailsLink, IsItNormal, LastTradesSimple, MyAccount, OpenNowSimple, ReadyForLive, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink, useReference } from "@/components/pro/reference";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -30,6 +30,7 @@ export function ProHome() {
     <NotificationsBanner />
     <MyAccount />
     <OpenNowSimple />
+    <IsItNormal />
     <BotNow />
     <LastTradesSimple />
     <ReadyForLive />

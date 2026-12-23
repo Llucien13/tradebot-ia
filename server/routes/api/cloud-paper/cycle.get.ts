@@ -18,7 +18,7 @@ import { ASIA_CONFIGS, asianRangeSeries, quoteToEurBars } from "../../../../src/
 import type { GoldM15Feed } from "../../../../src/lib/paper/gold-m15-engine";
 import { SWING_CONFIGS, swingSeriesForM15, swingSignalsAllOffsets } from "../../../../src/lib/paper/swing-pullback";
 import { saveGoldMarket, saveMarket } from "../../../utils/cloud-paper-market";
-import { accountsCycleMessages, isDailySummaryCycle, overviewSummaryMessage, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
+import { accountsCycleMessages, dayLossWarning, isDailySummaryCycle, overviewSummaryMessage, pushAlreadySent, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 import type { GoldM15State, GoldSlot } from "../../../../src/lib/paper/gold-m15-model";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
 
@@ -171,6 +171,18 @@ export default defineHandler(async event => {
     // Notifications best-effort : une erreur d'envoi n'annule jamais le cycle.
     const summary = isDailySummaryCycle(feed.fetchedAt);
     for (const [userId, list] of changes) notified += await sendPushToUser(settings, userId, accountsCycleMessages(list, false, feed.fetchedAt));
+    // Alerte perte du jour à −2 % sur le compte 80k (une par jour), calculée sur l'état le plus récent de chaque compte.
+    {
+      const latest = new Map<string, Partial<Record<GoldSlot, { state: GoldM15State; running: boolean }>>>();
+      for (const row of accounts) if (row.kind === "GOLD_M15") { const m = latest.get(row.user_id) ?? {}; m[row.slot] = { state: row.state, running: row.running }; latest.set(row.user_id, m); }
+      for (const [userId, list] of changes) { const m = latest.get(userId) ?? {}; for (const c of list) m[c.slot] = { state: c.next, running: c.next.running }; latest.set(userId, m); }
+      for (const [userId, states] of latest) {
+        try {
+          const warning = dayLossWarning(states, feed.fetchedAt);
+          if (warning?.tag && !(await pushAlreadySent(settings, userId, warning.tag))) notified += await sendPushToUser(settings, userId, [warning]);
+        } catch (error) { console.error("Alerte perte du jour non calculée :", error instanceof Error ? error.message : "erreur inconnue"); }
+      }
+    }
     if (summary) {
       // Bilan du soir : tous les comptes de l'utilisateur (y compris ceux non avancés à ce cycle), état le plus récent.
       const byUser = new Map<string, Partial<Record<GoldSlot, { state: GoldM15State; running: boolean }>>>();

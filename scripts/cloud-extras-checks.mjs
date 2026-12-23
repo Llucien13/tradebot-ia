@@ -227,6 +227,13 @@ try {
     && rf.statusOf("range-usdjpy", baseSt, true, tue12).text.includes("reprise demain") && rf.statusOf("gold-h1", baseSt, true, sat).tone === "gray" && rf.statusOf("gold-h1", baseSt, true, fri21).tone === "gray"
     && rf.statusOf("gold-h1", baseSt, true, nfp).text.includes("NFP") && rf.statusOf("gold-m15", { ...baseSt, rules: closed.rules }, true, nfp).text === "Attend un signal" && rf.statusOf("gold-h1", baseSt, false, tue).tone === "amber",
     "Strategy status: range window, weekend / Friday close, news day only where the filter is on, paused account.");
+  // 23/12/2026 : notifications du compte 80k (bilan du soir / de la semaine) et alerte perte du jour à −2 %.
+  const sumTue = push.overviewSummaryMessage(refStates, nowO), sumFri = push.overviewSummaryMessage(refStates, Date.UTC(2026, 11, 11, 22, 5));
+  const lossStates = Object.fromEntries(Object.entries(refStates).map(([slot, a], i) => [slot, i === 0 ? { ...a, state: { ...a.state, day: { key: "2026-12-08", startBalance: 80000, blocked: false, blockedAt: null }, balance: 80000 - 1800, trades: [...a.state.trades, { ...a.state.trades[0], id: "big", pnlEUR: -1780, exitTime: nowO - 1e5 }] } } : a]));
+  const warn = push.dayLossWarning(lossStates, nowO);
+  check(sumTue.title.startsWith("📊 Bilan du jour") && sumTue.title.includes("compte 80k") && sumTue.body.includes("objectif FTMO") && sumFri.title.startsWith("📅 Bilan de la semaine")
+    && push.dayLossWarning(refStates, nowO) === null && warn !== null && warn.title.includes("compte 80k") && warn.tag.startsWith("daywarn-"),
+    "Push: evening summary of the 80k account (weekly on Friday); day-loss warning only past −2 %.");
   const ex = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
   const V = (wins, losses, streak, key = "gold-m15") => ex.verdictOf({ key, wins, losses, streak }).level;
   check(V(0, 0, 0) === "wait" && V(3, 4, 1) === "wait" && V(13, 17, 1) === "ok" && V(5, 25, 1) === "warn" && V(10, 10, 12) === "warn" && V(10, 10, 18) === "bad" && V(2, 7, 7, "range-usdjpy") === "bad" && ex.verdictOf({ key: "mix", wins: 1, losses: 1, streak: 0 }) === null
