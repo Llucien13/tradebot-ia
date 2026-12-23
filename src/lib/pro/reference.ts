@@ -13,7 +13,11 @@ export interface RefPeriod { gained: number; lost: number; net: number; wins: nu
 export type StatusTone = "green" | "amber" | "gray" | "violet";
 export interface RefStatus { text: string; tone: StatusTone }
 export interface RefStrategy { key: string; label: string; today: number; week: number; month: number; total: number; open: number; floating: number; wins: number; losses: number; streak: number; status: RefStatus }
-export interface RefTrade { label: string; symbol: string; side: number; pnl: number; exitTime: number; reason: string }
+export interface RefTrade {
+  label: string; symbol: string; side: number; pnl: number; exitTime: number; reason: string;
+  /** Détail d'un trade (23/12/2026) : clé de la stratégie, prix, lots, risque engagé et résultat en R. */
+  key?: string; entryTime?: number; entry?: number; exit?: number; sl?: number; tp?: number; lots?: number; risk?: number; r?: number;
+}
 export interface RefPosition { label: string; slot: GoldSlot; symbol: string; side: number; entry: number; sl: number; tp: number; lots: number; entryTime: number; floating: number | null }
 export interface ReferenceSummary {
   name: string; configured: boolean; running: boolean;
@@ -108,6 +112,7 @@ export function computeReference(states: States, now = Date.now()): ReferenceSum
   });
   const trades: RefTrade[] = accounts.flatMap(({ slot, a }) => a.state.trades.map(t => ({
     label: strategyOfSlot(slot)?.def.short ?? slot, symbol: a.state.rules.symbol, side: t.side, pnl: t.pnlEUR, exitTime: t.exitTime, reason: t.reason,
+    key: strategyOfSlot(slot)?.def.key ?? slot, entryTime: t.entryTime, entry: t.entry, exit: t.exit, sl: t.sl, tp: t.tp, lots: t.lots, risk: t.riskEUR, r: t.r,
   }))).sort((x, y) => y.exitTime - x.exitTime).slice(0, 15);
   const days: Record<string, { pnl: number; n: number }> = {};
   for (const { a } of accounts) for (const t of a.state.trades) {

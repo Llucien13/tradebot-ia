@@ -191,17 +191,66 @@ export function OpenNowSimple() {
 }
 
 /** Bloc 3 : les derniers trades terminés, gagné ou perdu. */
+/** Ce que fait chaque stratégie, en clair : affiché dans le détail d'un trade. */
+const WHY: Record<string, string> = {
+  "gold-m15": "Signal de la stratégie d’origine du bot sur l’or (bougies de 15 min). Fermeture automatique après 8 h si ni le SL ni le TP n’est touché.",
+  "gold-h1": "Cassure : clôture d’une bougie 1 h au-delà du plus haut (achat) ou du plus bas (vente) des 20 dernières bougies, dans le sens de la tendance (moyenne 200). Stop à 1,5 fois la volatilité, objectif 4 fois le risque, fermeture après 30 h.",
+  "eurusd-h4": "Repli dans la tendance (bougies 4 h) : tendance haussière (moyenne 50 au-dessus de la 200) pour un achat, baissière pour une vente ; le prix revient sur la moyenne 20 puis repart dans le sens de la tendance.",
+  "range-usdjpy": "Cassure du range d’Asie : plus haut et plus bas de la nuit (1 h – 8 h, Paris), puis première clôture au-delà entre 8 h et 10 h. Stop de l’autre côté du range, objectif 4 fois le risque, fermeture après 14 h.",
+  "range-gbpusd": "Cassure du range d’Asie : plus haut et plus bas de la nuit (1 h – 8 h, Paris), puis première clôture au-delà entre 8 h et 10 h. Stop de l’autre côté du range, objectif 4 fois le risque, fermeture après 14 h.",
+  "range-eurusd": "Cassure du range d’Asie : plus haut et plus bas de la nuit (1 h – 8 h, Paris), puis première clôture au-delà entre 8 h et 10 h. Stop de l’autre côté du range, objectif 4 fois le risque, fermeture après 14 h.",
+};
+const EXIT_TXT: Record<string, string> = { SL: "Stop touché", SL_GAP: "Stop touché (le prix a sauté le niveau)", TP: "Objectif atteint", TP_GAP: "Objectif atteint (le prix a sauté le niveau)", TIME: "Durée maximale atteinte", WEEKEND_CLOSE: "Fermeture du vendredi soir" };
+const px = (v: number | undefined) => v == null || !Number.isFinite(v) ? "—" : v.toLocaleString("fr-FR", Math.abs(v) < 20 ? { minimumFractionDigits: 5, maximumFractionDigits: 5 } : Math.abs(v) < 1000 ? { minimumFractionDigits: 3, maximumFractionDigits: 3 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const span = (ms: number) => { const m = Math.round(ms / 60_000), h = Math.floor(m / 60); return h >= 24 ? `${Math.floor(h / 24)} j ${h % 24} h` : h ? `${h} h ${String(m % 60).padStart(2, "0")}` : `${m} min`; };
+
+/** Échelle des niveaux du trade : SL, entrée, TP et prix de sortie, à leur place. */
+function Ladder({ t }: { t: ReferenceSummary["trades"][number] }) {
+  const { entry, sl, tp, exit } = t;
+  if (entry == null || sl == null || tp == null || exit == null) return null;
+  const lo = Math.min(sl, tp, exit, entry), hi = Math.max(sl, tp, exit, entry), y = (v: number) => hi === lo ? 50 : 8 + (hi - v) / (hi - lo) * 84;
+  const rows = [{ v: tp, label: "TP", c: "#34d399" }, { v: entry, label: "Entrée", c: "#e9e5ff" }, { v: sl, label: "SL", c: "#fb7185" }];
+  return <svg viewBox="0 0 320 100" className="h-28 w-full" role="img" aria-label={`Niveaux : TP ${px(tp)}, entrée ${px(entry)}, SL ${px(sl)}, sortie ${px(exit)}`}>
+    {rows.map(r => <g key={r.label}><line x1="0" x2="196" y1={y(r.v)} y2={y(r.v)} stroke={r.c} strokeWidth="1.5" strokeDasharray={r.label === "Entrée" ? "2 3" : "6 4"} /><text x="202" y={y(r.v) + 4} fill={r.c} fontSize="10.5">{r.label} {px(r.v)}</text></g>)}
+    <line x1="30" x2="160" y1={y(entry)} y2={y(exit)} stroke={t.pnl > 0 ? "#34d399" : "#fb7185"} strokeWidth="3" strokeLinecap="round" />
+    <circle cx="160" cy={y(exit)} r="5" fill={t.pnl > 0 ? "#34d399" : "#fb7185"} />
+    <text x="150" y={y(exit) + (y(exit) > 60 ? -10 : 18)} textAnchor="end" fill="#e9e5ff" fontSize="10.5">sortie {px(exit)}</text>
+  </svg>;
+}
+
+function TradeDetail({ t }: { t: ReferenceSummary["trades"][number] }) {
+  const Row = ({ k, v }: { k: string; v: string }) => <div className="flex justify-between gap-3 py-1"><span className="text-violet-100/70">{k}</span><span className="text-right font-medium tabular-nums text-white">{v}</span></div>;
+  return <div className="mt-2 space-y-3 rounded-xl border border-white/10 bg-black/25 p-3 text-sm">
+    <div><p className="text-xs font-semibold uppercase tracking-wide text-violet-200">Pourquoi ce trade · {t.label}</p><p className="mt-1 text-violet-100/85">{t.key ? WHY[t.key] ?? "Signal de la stratégie." : "Signal de la stratégie."}</p></div>
+    <Ladder t={t} />
+    <div className="divide-y divide-white/5">
+      <Row k="Ouverture" v={t.entryTime ? shortDate(t.entryTime) : "—"} />
+      <Row k="Fermeture" v={`${shortDate(t.exitTime)}${t.entryTime ? ` · durée ${span(t.exitTime - t.entryTime)}` : ""}`} />
+      <Row k="Raison de la sortie" v={EXIT_TXT[t.reason] ?? t.reason} />
+      <Row k="Lots" v={t.lots == null ? "—" : t.lots.toLocaleString("fr-FR")} />
+      <Row k="Risque engagé" v={t.risk == null ? "—" : eur(t.risk)} />
+      <Row k="Résultat" v={`${eur(t.pnl, true)}${t.r == null ? "" : ` (${t.r >= 0 ? "+" : "−"}${Math.abs(t.r).toFixed(2).replace(".", ",")} R)`}`} />
+    </div>
+    <p className="text-xs text-violet-100/60">R = résultat divisé par le risque engagé : −1 R = stop touché, +4 R = objectif atteint sur les stratégies à 4R.</p>
+  </div>;
+}
+
 export function LastTradesSimple() {
   const { ref } = useReference();
   const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   if (!ref?.configured) return null;
   const list = all ? ref.trades : ref.trades.slice(0, 5);
   return <Panel title="Derniers trades terminés" icon={History}>
     {!list.length ? <p className="text-sm text-violet-100/60">Aucun trade terminé pour l’instant.</p> :
-      <ul className="divide-y divide-white/5">{list.map((t, i) => <li key={`${t.exitTime}-${i}`} className="flex items-center justify-between gap-3 py-2.5">
-        <span className="min-w-0"><span className="flex items-center gap-2 text-base text-white">{marketOf(t.symbol)} <SideTag side={t.side} /></span><span className="block text-xs text-violet-100/70">{shortDate(t.exitTime)}</span></span>
-        <span className={`shrink-0 rounded-lg px-2 py-1 text-lg font-semibold tabular-nums ${t.pnl > 0 ? "bg-emerald-500/10" : "bg-rose-500/10"}`}><span className={tone(t.pnl)}>{eur(t.pnl, true)}</span></span>
-      </li>)}</ul>}
+      <ul className="divide-y divide-white/5">{list.map((t, i) => { const id = `${t.exitTime}-${t.label}-${i}`, isOpen = open === id; return <li key={id} className="py-1.5">
+        <button type="button" onClick={() => setOpen(isOpen ? null : id)} aria-expanded={isOpen} className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg py-1 text-left hover:bg-white/[0.03]">
+          <span className="min-w-0"><span className="flex items-center gap-2 text-base text-white">{marketOf(t.symbol)} <SideTag side={t.side} /></span><span className="block text-xs text-violet-100/70">{shortDate(t.exitTime)} · {t.label}</span></span>
+          <span className="flex shrink-0 items-center gap-2"><span className={`rounded-lg px-2 py-1 text-lg font-semibold tabular-nums ${t.pnl > 0 ? "bg-emerald-500/10" : "bg-rose-500/10"}`}><span className={tone(t.pnl)}>{eur(t.pnl, true)}</span></span><ChevronRight size={16} className={`text-violet-200/60 transition-transform ${isOpen ? "rotate-90" : ""}`} aria-hidden="true" /></span>
+        </button>
+        {isOpen && <TradeDetail t={t} />}
+      </li>; })}</ul>}
+    {list.length > 0 && <p className="mt-1 text-xs text-violet-100/60">Touche un trade pour voir pourquoi il a été pris et comment il s’est terminé.</p>}
     {ref.trades.length > 5 && <button onClick={() => setAll(v => !v)} className="mt-2 min-h-10 w-full rounded-xl border border-violet-500/20 text-xs text-violet-200 hover:bg-white/5">{all ? "Voir moins" : `Voir les ${ref.trades.length} derniers`}</button>}
   </Panel>;
 }
