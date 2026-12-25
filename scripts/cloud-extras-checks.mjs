@@ -257,6 +257,19 @@ try {
   const cadc = ar.quoteToEurBars([{ time: tc0, open: 1.4, high: 1.4, low: 1.4, close: 1.4 }], [{ time: tc0, open: 1.1, high: 1.1, low: 1.1, close: 1.1 }], { quote: "CAD" });
   check(Math.abs(cadc[0].close - 1.54) < 1e-9, "conversion CAD → EUR : EUR/CAD = EUR/USD × USD/CAD");
 
+  // Comptes d'essai USD/CHF (26/12/2026)
+  const fcfg = swr.SWING_CONFIGS.USDCHF_EMA_H4, bcfg = swr.SWING_CONFIGS.USDCHF_BB_H4;
+  check(fcfg.kind === "emacross" && fcfg.fastEma === 20 && fcfg.slowEma === 50 && fcfg.takeProfitR === 4 && bcfg.kind === "bbrebound" && bcfg.channelBars === 50 && bcfg.bbK === 2.5 && bcfg.takeProfitR === 2, "réglages USD/CHF EMA 20/50 4R et Bollinger 50 / 2,5σ 2R");
+  check(gm26.SWING_SLOTS["usdchf-ema-h4"] === "USDCHF_EMA_H4" && gm26.SWING_SLOTS["usdchf-bb-h4"] === "USDCHF_BB_H4" && !gm26.MIX_SLOTS.includes("usdchf-ema-h4") && !gm26.MIX_SLOTS.includes("usdchf-bb-h4"), "comptes USD/CHF séparés du Tout-en-un");
+  const down = Array.from({ length: 200 }, (_, i) => { const c = 0.9 - i * 0.0005; return { time: tc0 + i * H4c, open: c, high: c + 0.0004, low: c - 0.0004, close: c }; });
+  const turn = [...down, ...Array.from({ length: 60 }, (_, i) => { const c = 0.8 + i * 0.002; return { time: tc0 + (200 + i) * H4c, open: c, high: c + 0.0004, low: c - 0.0004, close: c }; })];
+  const emaSig = swr.emaCrossSignals(turn, fcfg, tc0 + 262 * H4c);
+  check(emaSig.length === 1 && emaSig[0].side === 1 && emaSig[0].time > tc0 + 200 * H4c, "croisement EMA 20/50 haussier détecté une seule fois");
+  const calm = Array.from({ length: 80 }, (_, i) => { const c = 0.9 + 0.0003 * Math.sin(i); return { time: tc0 + i * H4c, open: c, high: c + 0.0002, low: c - 0.0002, close: c }; });
+  const dip = [...calm, { time: tc0 + 80 * H4c, open: 0.9, high: 0.9, low: 0.893, close: 0.894 }, { time: tc0 + 81 * H4c, open: 0.894, high: 0.9003, low: 0.894, close: 0.8999 }];
+  const bb = swr.bollingerReboundSignals(dip, bcfg, tc0 + 83 * H4c);
+  check(bb.length >= 1 && bb.at(-1).side === 1 && bb.at(-1).time === tc0 + 81 * H4c, "rebond Bollinger après sortie sous la bande basse");
+
   // Validation avant le réel (25/12/2026)
   const val = await vite.ssrLoadModule("/src/lib/pro/validation.ts");
   const r1 = val.openRisk([200, 200, 150], 81000, 80500, 80000);

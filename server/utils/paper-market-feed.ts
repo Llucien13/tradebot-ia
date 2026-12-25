@@ -22,7 +22,7 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
   return loadSeries("XAU/USD", timeframe, 2000, apiKey);
 }
 
-type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD" | "USD/JPY" | "GBP/USD" | "USD/CAD";
+type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD" | "USD/JPY" | "GBP/USD" | "USD/CAD" | "USD/CHF";
 type TwelveInterval = "15min" | "1h" | "4h" | "1day";
 
 // One Twelve Data credit per call, whatever the outputsize.
@@ -151,7 +151,7 @@ export async function getSwingCandles(symbol: "EUR/USD", interval: "1h", apiKey:
  * seulement pendant la fenêtre utile ou avec une position ouverte). 5 000 bougies : le moteur exige 1 000 bougies
  * clôturées et l'historique couvre largement un week-end ou quelques cycles sautés.
  */
-export async function getAsiaCandles(symbol: "USD/JPY" | "GBP/USD" | "USD/CAD", apiKey: string) {
+export async function getAsiaCandles(symbol: "USD/JPY" | "GBP/USD" | "USD/CAD" | "USD/CHF", apiKey: string) {
   return loadSeries(symbol, "15min", 5000, apiKey);
 }
 

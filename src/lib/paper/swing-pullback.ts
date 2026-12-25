@@ -11,14 +11,20 @@ import { NEWS_DAY_BLOCK_IDS } from "./gold-m15-news";
  * Les positions sont ensuite gérées par le moteur GOLD M15 éprouvé (SL/TP intrabougie M15, week-end, FTMO).
  * PAPER uniquement, LIVE OFF.
  */
-export type SwingId = "EURUSD_H4" | "XAUUSD_DONCH_H1" | "USDCAD_REG_H4";
+export type SwingId = "EURUSD_H4" | "XAUUSD_DONCH_H1" | "USDCAD_REG_H4" | "USDCHF_EMA_H4" | "USDCHF_BB_H4";
 export interface SwingConfig {
   id: SwingId;
   /** pullback = repli dans la tendance (EMA20/50/200) ; donchian = cassure du canal de N bougies dans le sens de l'EMA200 ;
-   *  regression = cassure du canal de régression linéaire (N bougies, ± k écarts-types des résidus), sans filtre de tendance. */
-  kind: "pullback" | "donchian" | "regression";
+   *  regression = cassure du canal de régression linéaire (N bougies, ± k écarts-types des résidus), sans filtre de tendance ;
+   *  emacross = croisement de deux EMA sur clôture ; bbrebound = sortie des bandes de Bollinger puis clôture de retour à l'intérieur. */
+  kind: "pullback" | "donchian" | "regression" | "emacross" | "bbrebound";
   label: string;
-  symbol: "EUR/USD" | "XAU/USD" | "USD/CAD";
+  symbol: "EUR/USD" | "XAU/USD" | "USD/CAD" | "USD/CHF";
+  /** Croisement : périodes des EMA rapide et lente. */
+  fastEma?: number;
+  slowEma?: number;
+  /** Bandes de Bollinger : largeur en écarts-types. */
+  bbK?: number;
   /** Canal de régression : largeur en écarts-types des résidus. */
   regressionK?: number;
   /** Cassure Donchian : nombre de bougies du canal (plus haut / plus bas des N bougies précédentes). */
@@ -59,6 +65,18 @@ export const SWING_CONFIGS: Record<SwingId, SwingConfig> = {
     id: "USDCAD_REG_H4", kind: "regression", label: "USD/CAD · canal de régression H4", symbol: "USD/CAD", periodMs: H4, offsetsMs: [0],
     channelBars: 75, regressionK: 2, atrMultiplier: 1.5, takeProfitR: 2, expiryBars: 30 * 16,
     contractSize: 100_000, spreadUSD: 0.00003, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 4.1,
+  },
+  // Comptes d'essai du 26/12/2026 (doc 17) : USD/CHF. Frais en francs suisses : spread 0,3 pip, glissement 0,1 pip par côté,
+  // commission 3 $ US ≈ 2,4 CHF par lot et par côté.
+  USDCHF_EMA_H4: {
+    id: "USDCHF_EMA_H4", kind: "emacross", label: "USD/CHF · croisement EMA 20/50 H4", symbol: "USD/CHF", periodMs: H4, offsetsMs: [0],
+    fastEma: 20, slowEma: 50, atrMultiplier: 1.5, takeProfitR: 4, expiryBars: 40 * 16,
+    contractSize: 100_000, spreadUSD: 0.00003, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 2.4,
+  },
+  USDCHF_BB_H4: {
+    id: "USDCHF_BB_H4", kind: "bbrebound", label: "USD/CHF · rebond Bollinger H4", symbol: "USD/CHF", periodMs: H4, offsetsMs: [0],
+    channelBars: 50, bbK: 2.5, atrMultiplier: 1, takeProfitR: 2, expiryBars: 10 * 16,
+    contractSize: 100_000, spreadUSD: 0.00003, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 2.4,
   },
 };
 
@@ -153,9 +171,48 @@ export function regressionSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt
   return out;
 }
 
+/** Croisement d'EMA sur les bougies longues CLÔTURÉES (26/12/2026) : signal quand l'EMA rapide passe au-dessus (achat) ou au-dessous (vente) de la lente. */
+export function emaCrossSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[] {
+  const closed = htf.filter(b => b.time + cfg.periodMs <= fetchedAt);
+  const f = cfg.fastEma ?? 20, s = cfg.slowEma ?? 50;
+  if (closed.length < s * 3) return [];
+  const c = closed.map(b => b.close), ef = ema(c, f), es = ema(c, s), a = atr14(closed);
+  const out: SwingSignal[] = [];
+  // L'EMA lente démarre sur la première clôture : on attend 3 × sa période avant de prendre un croisement.
+  for (let j = s * 3; j < closed.length; j++) {
+    const x = Math.sign(ef[j] - es[j]), px = Math.sign(ef[j - 1] - es[j - 1]);
+    const side = x !== px && x !== 0 ? (x as 1 | -1) : 0;
+    const dist = cfg.atrMultiplier * a[j];
+    if (side && Number.isFinite(dist) && dist > 0) out.push({ time: closed[j].time, side, dist });
+  }
+  return out;
+}
+
+/** Rebond Bollinger sur les bougies longues CLÔTURÉES (26/12/2026) : clôture précédente hors des bandes (moyenne N ± k écarts-types), clôture actuelle revenue à l'intérieur → contre-sens. */
+export function bollingerReboundSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[] {
+  const closed = htf.filter(b => b.time + cfg.periodMs <= fetchedAt);
+  const n = cfg.channelBars ?? 50, k = cfg.bbK ?? 2.5;
+  if (closed.length < n + 16) return [];
+  const c = closed.map(b => b.close), a = atr14(closed);
+  const band = (j: number) => {
+    let m = 0; for (let i = j - n + 1; i <= j; i++) m += c[i]; m /= n;
+    let v = 0; for (let i = j - n + 1; i <= j; i++) v += (c[i] - m) ** 2;
+    const sd = Math.sqrt(v / n); return { up: m + k * sd, lo: m - k * sd };
+  };
+  const out: SwingSignal[] = [];
+  for (let j = n; j < closed.length; j++) {
+    const now = band(j), prev = band(j - 1);
+    const side: 0 | 1 | -1 = c[j - 1] < prev.lo && c[j] > now.lo ? 1 : c[j - 1] > prev.up && c[j] < now.up ? -1 : 0;
+    const dist = cfg.atrMultiplier * a[j];
+    if (side && Number.isFinite(dist) && dist > 0) out.push({ time: closed[j].time, side, dist });
+  }
+  return out;
+}
+
 /** Signaux de chaque découpage, dans l'ordre des offsets (le premier découpage a priorité sur une même bougie M15). */
 export function swingSignalsAllOffsets(lower: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[][] {
-  const fn = cfg.kind === "donchian" ? donchianSignals : cfg.kind === "regression" ? regressionSignals : swingPullbackSignals;
+  const fn = cfg.kind === "donchian" ? donchianSignals : cfg.kind === "regression" ? regressionSignals
+    : cfg.kind === "emacross" ? emaCrossSignals : cfg.kind === "bbrebound" ? bollingerReboundSignals : swingPullbackSignals;
   // Bougies plates du week-end (Twelve Data) ignorées : ATR, EMA et canaux identiques aux tests sur exports FTMO.
   const open = withoutWeekendBars(lower);
   return cfg.offsetsMs.map(off => fn(aggregateToPeriod(open, cfg.periodMs, off), cfg, fetchedAt));

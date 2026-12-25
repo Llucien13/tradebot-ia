@@ -80,20 +80,25 @@ export default defineHandler(async event => {
       const signals = swingSignalsAllOffsets(feed.xau, cfg, feed.fetchedAt);
       swingSeries.set("XAUUSD_DONCH_H1", closed => swingSeriesForM15(closed, signals, cfg));
     }
-    // USD/CAD · canal de régression H4 (compte d'essai du 26/12/2026) : M15 USD/CAD (1 crédit par cycle, seulement si le compte
-    // est actif), regroupées en H4 pour les signaux et utilisées telles quelles pour gérer les positions ; conversion CAD → EUR
-    // par l'EUR/USD M15 déjà téléchargé (EUR/CAD = EUR/USD × USD/CAD).
+    // Comptes d'essai forex H4 du 26/12/2026 (USD/CAD canal de régression, USD/CHF croisement EMA et rebond Bollinger) :
+    // M15 du marché (1 crédit par marché et par cycle, seulement si un compte de ce marché est actif ; les deux USD/CHF partagent
+    // le même téléchargement), regroupées en H4 pour les signaux et utilisées telles quelles pour gérer les positions.
+    // Conversion en euros par l'EUR/USD M15 déjà téléchargé (EUR/CAD = EUR/USD × USD/CAD, EUR/CHF = EUR/USD × USD/CHF).
+    const FOREX_SWING = { USDCAD_REG_H4: { symbol: "USD/CAD", quote: "CAD" }, USDCHF_EMA_H4: { symbol: "USD/CHF", quote: "CHF" }, USDCHF_BB_H4: { symbol: "USD/CHF", quote: "CHF" } } as const;
     const swingFeeds = new Map<string, GoldM15Feed>();
-    if (swingIds.has("USDCAD_REG_H4")) {
+    const forexMarkets = new Map<string, Promise<GoldM15Feed["xau"]>>();
+    for (const [id, m] of Object.entries(FOREX_SWING) as [keyof typeof FOREX_SWING, (typeof FOREX_SWING)[keyof typeof FOREX_SWING]][]) {
+      if (!swingIds.has(id)) continue;
       try {
-        const cfg = SWING_CONFIGS.USDCAD_REG_H4;
-        const market = await getAsiaCandles("USD/CAD", getTwelveDataApiKey());
+        const cfg = SWING_CONFIGS[id];
+        if (!forexMarkets.has(m.symbol)) forexMarkets.set(m.symbol, getAsiaCandles(m.symbol, getTwelveDataApiKey()));
+        const market = await forexMarkets.get(m.symbol)!;
         const signals = swingSignalsAllOffsets(market, cfg, feed.fetchedAt);
-        swingSeries.set("USDCAD_REG_H4", closed => swingSeriesForM15(closed, signals, cfg));
-        swingFeeds.set("USDCAD_REG_H4", { ...feed, xau: market, eurusd: quoteToEurBars(market, feed.eurusd, { quote: "CAD" }) });
+        swingSeries.set(id, closed => swingSeriesForM15(closed, signals, cfg));
+        swingFeeds.set(id, { ...feed, xau: market, eurusd: quoteToEurBars(market, feed.eurusd, { quote: m.quote }) });
       } catch (error) {
         errors++;
-        console.error("Bougies USD/CAD M15 indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
+        console.error(`Bougies ${m.symbol} M15 indisponibles :`, error instanceof Error ? error.message : "erreur inconnue");
       }
     }
     // Range asiatique : M15 du marché téléchargé (1 crédit) seulement en semaine de 07:00 à 23:00 UTC

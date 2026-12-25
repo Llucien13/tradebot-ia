@@ -26,6 +26,8 @@ export const STRATEGY_ROWS: StrategyRowDef[] = [
   { key: "mix", label: "Tout-en-un (6 stratégies à 0,25 %)", short: "Tout-en-un", slots: { 20000: mixOf("mix20"), 40000: mixOf("mix40"), 80000: mixOf("mix") }, variant: true },
   // Compte d'essai séparé (26/12/2026) : 80k seulement, hors Tout-en-un, non additionné aux stratégies principales.
   { key: "usdcad-h4", label: "USD/CAD canal H4 (essai 80k, 0,25 %)", short: "USD/CAD H4 essai", slots: { 20000: [], 40000: [], 80000: ["usdcad-h4"] }, variant: true },
+  { key: "usdchf-ema-h4", label: "USD/CHF croisement H4 (essai 80k, 0,25 %)", short: "USD/CHF EMA essai", slots: { 20000: [], 40000: [], 80000: ["usdchf-ema-h4"] }, variant: true },
+  { key: "usdchf-bb-h4", label: "USD/CHF rebond Bollinger H4 (essai 80k, 0,25 %)", short: "USD/CHF BB essai", slots: { 20000: [], 40000: [], 80000: ["usdchf-bb-h4"] }, variant: true },
 ];
 
 export interface OverviewRow { key: string; label: string; short: string; variant: boolean; configured: boolean; running: boolean; today: number; week: number; total: number; wins: number; losses: number; open: number; streak: number; maxStreak: number }

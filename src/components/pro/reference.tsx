@@ -126,7 +126,7 @@ export function TestAccountsLink() {
 
 // ── Accueil simplifié (11/12/2026) : un seul écran, trois blocs, sans jargon. ──
 
-const MARKET: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "GBP/USD": "Livre / Dollar", "USD/JPY": "Dollar / Yen", "USD/CAD": "Dollar / Canadien" };
+const MARKET: Record<string, string> = { "XAU/USD": "Or", "EUR/USD": "Euro / Dollar", "GBP/USD": "Livre / Dollar", "USD/JPY": "Dollar / Yen", "USD/CAD": "Dollar / Canadien", "USD/CHF": "Dollar / Franc suisse" };
 const marketOf = (symbol: string) => MARKET[symbol] ?? symbol;
 function SideTag({ side }: { side: number }) {
   return <span className={`rounded-md px-1.5 py-0.5 text-xs font-semibold ${side === 1 ? "bg-emerald-500/15 text-emerald-300" : "bg-rose-500/15 text-rose-300"}`}>{side === 1 ? "Achat" : "Vente"}</span>;
