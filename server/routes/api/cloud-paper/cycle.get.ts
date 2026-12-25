@@ -80,6 +80,22 @@ export default defineHandler(async event => {
       const signals = swingSignalsAllOffsets(feed.xau, cfg, feed.fetchedAt);
       swingSeries.set("XAUUSD_DONCH_H1", closed => swingSeriesForM15(closed, signals, cfg));
     }
+    // USD/CAD · canal de régression H4 (compte d'essai du 26/12/2026) : M15 USD/CAD (1 crédit par cycle, seulement si le compte
+    // est actif), regroupées en H4 pour les signaux et utilisées telles quelles pour gérer les positions ; conversion CAD → EUR
+    // par l'EUR/USD M15 déjà téléchargé (EUR/CAD = EUR/USD × USD/CAD).
+    const swingFeeds = new Map<string, GoldM15Feed>();
+    if (swingIds.has("USDCAD_REG_H4")) {
+      try {
+        const cfg = SWING_CONFIGS.USDCAD_REG_H4;
+        const market = await getAsiaCandles("USD/CAD", getTwelveDataApiKey());
+        const signals = swingSignalsAllOffsets(market, cfg, feed.fetchedAt);
+        swingSeries.set("USDCAD_REG_H4", closed => swingSeriesForM15(closed, signals, cfg));
+        swingFeeds.set("USDCAD_REG_H4", { ...feed, xau: market, eurusd: quoteToEurBars(market, feed.eurusd, { quote: "CAD" }) });
+      } catch (error) {
+        errors++;
+        console.error("Bougies USD/CAD M15 indisponibles :", error instanceof Error ? error.message : "erreur inconnue");
+      }
+    }
     // Range asiatique : M15 du marché téléchargé (1 crédit) seulement en semaine de 07:00 à 23:00 UTC
     // (entrées 07:00–09:00, expiration 14 h) ou si une position est ouverte ; l'EUR/USD M15 est déjà là.
     const asiaFeeds = new Map<string, GoldM15Feed>();
@@ -113,7 +129,7 @@ export default defineHandler(async event => {
         const next = asiaId
           ? advanceGoldM15(account.state, asiaFeeds.get(asiaId)!, { signals: closed => asianRangeSeries(closed, ASIA_CONFIGS[asiaId]) })
           : swingId
-          ? advanceGoldM15(account.state, swingId === "EURUSD_H4" ? { ...feed, xau: feed.eurusd } : feed, { signals: swingSeries.get(swingId) })
+          ? advanceGoldM15(account.state, swingId === "EURUSD_H4" ? { ...feed, xau: feed.eurusd } : swingFeeds.get(swingId) ?? feed, { signals: swingSeries.get(swingId) })
           : advanceGoldM15(account.state, feed);
         barsProcessed += next.lastCycle?.barsProcessed ?? 0;
         if (isMixSlot(account.slot)) { mixNext.set(`${account.user_id}|${account.slot}`, next); continue; }

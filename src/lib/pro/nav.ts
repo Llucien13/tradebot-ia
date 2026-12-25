@@ -8,7 +8,7 @@ import type { Tier } from "@/lib/pro/overview";
  * et les 3 ranges asiatiques regroupés sous une seule entrée (choix de la paire ensuite).
  * Tous les comptes continuent de tourner : seule la façon de les afficher change.
  */
-export type NavKey = "gold-m15" | "gold-h1" | "eurusd-h4" | "range" | "gold-m15-075" | "mix";
+export type NavKey = "gold-m15" | "gold-h1" | "eurusd-h4" | "range" | "gold-m15-075" | "mix" | "usdcad-h4";
 export interface NavDef { key: NavKey; label: string; slots: Record<Tier, ViewSlot[]>; pairs?: string[]; variant?: boolean }
 
 const t = (a: ViewSlot, b: ViewSlot, c: ViewSlot): Record<Tier, ViewSlot[]> => ({ 20000: [a], 40000: [b], 80000: [c] });
@@ -23,17 +23,18 @@ export const NAV: NavDef[] = [
     80000: ["asia-usdjpy-80k", "asia-gbpusd-80k", "asia-eurusd-80k"],
   } },
   { key: "mix", label: "Tout-en-un", slots: t("combo-mix20", "combo-mix40", "combo-mix"), variant: true },
+  { key: "usdcad-h4", label: "USD/CAD H4 · essai", slots: t("usdcad-h4", "usdcad-h4", "usdcad-h4"), variant: true },
 ];
 
 /** Clé du bilan (overview) → entrée de navigation et index de paire. */
 export const OVERVIEW_NAV: Record<string, [NavKey, number]> = {
   "gold-m15": ["gold-m15", 0], "gold-h1": ["gold-h1", 0], "eurusd-h4": ["eurusd-h4", 0],
   "range-usdjpy": ["range", 0], "range-gbpusd": ["range", 1], "range-eurusd": ["range", 2],
-  "gold-m15-075": ["gold-m15-075", 0], mix: ["mix", 0],
+  "gold-m15-075": ["gold-m15-075", 0], mix: ["mix", 0], "usdcad-h4": ["usdcad-h4", 0],
 };
 
 export function navOf(slot: ViewSlot): { def: NavDef; tier: Tier; index: number } | null {
-  for (const def of NAV) for (const tier of [20000, 40000, 80000] as Tier[]) {
+  for (const def of NAV) for (const tier of [80000, 40000, 20000] as Tier[]) {
     const index = def.slots[tier].indexOf(slot);
     if (index >= 0) return { def, tier, index };
   }

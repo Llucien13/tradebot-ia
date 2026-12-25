@@ -24,6 +24,8 @@ export const STRATEGY_ROWS: StrategyRowDef[] = [
   { key: "range-gbpusd", label: "Range GBP/USD", short: "Range GBP/USD", slots: one("asia-gbpusd", "asia-gbpusd-40k", "asia-gbpusd-80k") },
   { key: "gold-m15-075", label: "Or M15 (0,75 %)", short: "Or M15 0,75 %", slots: one("20k-075", "40k-075", "80k-075"), variant: true },
   { key: "mix", label: "Tout-en-un (6 stratégies à 0,25 %)", short: "Tout-en-un", slots: { 20000: mixOf("mix20"), 40000: mixOf("mix40"), 80000: mixOf("mix") }, variant: true },
+  // Compte d'essai séparé (26/12/2026) : 80k seulement, hors Tout-en-un, non additionné aux stratégies principales.
+  { key: "usdcad-h4", label: "USD/CAD canal H4 (essai 80k, 0,25 %)", short: "USD/CAD H4 essai", slots: { 20000: [], 40000: [], 80000: ["usdcad-h4"] }, variant: true },
 ];
 
 export interface OverviewRow { key: string; label: string; short: string; variant: boolean; configured: boolean; running: boolean; today: number; week: number; total: number; wins: number; losses: number; open: number; streak: number; maxStreak: number }

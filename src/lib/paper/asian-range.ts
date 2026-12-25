@@ -89,7 +89,7 @@ export function asianRangeSeries(closed: GoldCandle[], cfg: AsiaConfig): GoldSig
 }
 
 /** Taux de conversion « devise de cotation → EUR » aligné sur les bougies du marché (EUR/JPY pour USD/JPY). */
-export function quoteToEurBars(market: GoldCandle[], eurusd: GoldCandle[], cfg: AsiaConfig): GoldCandle[] {
+export function quoteToEurBars(market: GoldCandle[], eurusd: GoldCandle[], cfg: { quote: string }): GoldCandle[] {
   if (cfg.quote === "USD") return eurusd;
   const out: GoldCandle[] = []; let j = -1;
   for (const b of market) {

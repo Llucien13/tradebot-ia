@@ -11,13 +11,16 @@ import { NEWS_DAY_BLOCK_IDS } from "./gold-m15-news";
  * Les positions sont ensuite gérées par le moteur GOLD M15 éprouvé (SL/TP intrabougie M15, week-end, FTMO).
  * PAPER uniquement, LIVE OFF.
  */
-export type SwingId = "EURUSD_H4" | "XAUUSD_DONCH_H1";
+export type SwingId = "EURUSD_H4" | "XAUUSD_DONCH_H1" | "USDCAD_REG_H4";
 export interface SwingConfig {
   id: SwingId;
-  /** pullback = repli dans la tendance (EMA20/50/200) ; donchian = cassure du canal de N bougies dans le sens de l'EMA200. */
-  kind: "pullback" | "donchian";
+  /** pullback = repli dans la tendance (EMA20/50/200) ; donchian = cassure du canal de N bougies dans le sens de l'EMA200 ;
+   *  regression = cassure du canal de régression linéaire (N bougies, ± k écarts-types des résidus), sans filtre de tendance. */
+  kind: "pullback" | "donchian" | "regression";
   label: string;
-  symbol: "EUR/USD" | "XAU/USD";
+  symbol: "EUR/USD" | "XAU/USD" | "USD/CAD";
+  /** Canal de régression : largeur en écarts-types des résidus. */
+  regressionK?: number;
   /** Cassure Donchian : nombre de bougies du canal (plus haut / plus bas des N bougies précédentes). */
   channelBars?: number;
   /** Bougies longues reconstruites depuis le H1 Twelve Data (découpage UTC 00/04/08/12/16/20 h décalé de chaque offset). */
@@ -49,6 +52,13 @@ export const SWING_CONFIGS: Record<SwingId, SwingConfig> = {
     id: "XAUUSD_DONCH_H1", kind: "donchian", label: "Or · cassure Donchian H1", symbol: "XAU/USD", periodMs: 3600_000, offsetsMs: [0],
     channelBars: 20, atrMultiplier: 1.5, takeProfitR: 4, expiryBars: 30 * 4,
     contractSize: 100, spreadUSD: 0.30, slippageUSDPerSide: 0.05, commissionUSDPerLotPerSide: 3,
+  },
+  // Compte d'essai du 26/12/2026 (doc 16) : canal de régression H4 de 75 bougies, ± 2 écarts-types, stop 1,5 ATR14, objectif 2R.
+  // Frais en dollars canadiens (devise de cotation) : spread 0,3 pip, glissement 0,1 pip par côté, commission 3 $ US ≈ 4,1 CAD par lot et par côté.
+  USDCAD_REG_H4: {
+    id: "USDCAD_REG_H4", kind: "regression", label: "USD/CAD · canal de régression H4", symbol: "USD/CAD", periodMs: H4, offsetsMs: [0],
+    channelBars: 75, regressionK: 2, atrMultiplier: 1.5, takeProfitR: 2, expiryBars: 30 * 16,
+    contractSize: 100_000, spreadUSD: 0.00003, slippageUSDPerSide: 0.00001, commissionUSDPerLotPerSide: 4.1,
   },
 };
 
@@ -114,9 +124,38 @@ export function donchianSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: 
   return out;
 }
 
+/**
+ * Cassure du canal de régression linéaire sur les bougies longues CLÔTURÉES (26/12/2026) : droite des moindres carrés sur les
+ * N dernières clôtures, bandes à ± k écarts-types des résidus ; signal quand la clôture franchit la bande (elle était à l'intérieur
+ * à la bougie précédente). Même calcul que le replay de recherche (bt/newstrat80k.mjs).
+ */
+export function regressionSignals(htf: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[] {
+  const closed = htf.filter(b => b.time + cfg.periodMs <= fetchedAt);
+  const n = cfg.channelBars ?? 75, k = cfg.regressionK ?? 2;
+  if (closed.length < n + 16) return [];
+  const c = closed.map(b => b.close), a = atr14(closed);
+  const xm = (n - 1) / 2; let sxx = 0; for (let i = 0; i < n; i++) sxx += (i - xm) ** 2;
+  const band = (j: number) => {
+    let ym = 0; for (let i = 0; i < n; i++) ym += c[j - n + 1 + i]; ym /= n;
+    let sxy = 0; for (let i = 0; i < n; i++) sxy += (i - xm) * (c[j - n + 1 + i] - ym);
+    const b = sxy / sxx, a0 = ym - b * xm;
+    let s1 = 0, s2 = 0; for (let i = 0; i < n; i++) { const r = c[j - n + 1 + i] - (a0 + b * i); s1 += r; s2 += r * r; }
+    const sd = Math.sqrt(Math.max(0, s2 / n - (s1 / n) ** 2)), f = a0 + b * (n - 1);
+    return { up: f + k * sd, lo: f - k * sd };
+  };
+  const out: SwingSignal[] = [];
+  for (let j = n; j < closed.length; j++) {
+    const now = band(j), prev = band(j - 1);
+    const side: 0 | 1 | -1 = c[j] > now.up && c[j - 1] <= prev.up ? 1 : c[j] < now.lo && c[j - 1] >= prev.lo ? -1 : 0;
+    const dist = cfg.atrMultiplier * a[j];
+    if (side && Number.isFinite(dist) && dist > 0) out.push({ time: closed[j].time, side, dist });
+  }
+  return out;
+}
+
 /** Signaux de chaque découpage, dans l'ordre des offsets (le premier découpage a priorité sur une même bougie M15). */
 export function swingSignalsAllOffsets(lower: GoldCandle[], cfg: SwingConfig, fetchedAt: number): SwingSignal[][] {
-  const fn = cfg.kind === "donchian" ? donchianSignals : swingPullbackSignals;
+  const fn = cfg.kind === "donchian" ? donchianSignals : cfg.kind === "regression" ? regressionSignals : swingPullbackSignals;
   // Bougies plates du week-end (Twelve Data) ignorées : ATR, EMA et canaux identiques aux tests sur exports FTMO.
   const open = withoutWeekendBars(lower);
   return cfg.offsetsMs.map(off => fn(aggregateToPeriod(open, cfg.periodMs, off), cfg, fetchedAt));

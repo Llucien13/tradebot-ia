@@ -241,6 +241,22 @@ try {
     "Test comparison: too early under 20 trades, long streak warning, beyond worst tested streak = watch, low win rate flagged.");
   check(ov.strategyOfSlot("mix20-eurusd").def.key === "range-eurusd" && ov.strategyOfSlot("mix20-eurusd").inMix && ov.strategyOfSlot("asia-gbpusd-80k").tier === 80000, "Overview: all-in-one sub-accounts map to their strategy.");
 
+  // Compte d'essai USD/CAD canal de régression H4 (26/12/2026)
+  const swr = await vite.ssrLoadModule("/src/lib/paper/swing-pullback.ts");
+  const gm26 = await vite.ssrLoadModule("/src/lib/paper/gold-m15-model.ts");
+  const ar = await vite.ssrLoadModule("/src/lib/paper/asian-range.ts");
+  const ccfg = swr.SWING_CONFIGS.USDCAD_REG_H4;
+  check(ccfg.kind === "regression" && ccfg.channelBars === 75 && ccfg.regressionK === 2 && ccfg.atrMultiplier === 1.5 && ccfg.takeProfitR === 2, "réglages USD/CAD 75 / 2σ / 1,5 ATR / 2R");
+  check(gm26.SWING_SLOTS["usdcad-h4"] === "USDCAD_REG_H4" && gm26.GOLD_SLOT_CAPITAL["usdcad-h4"] === 80000 && gm26.GOLD_SLOT_RISK["usdcad-h4"] === 0.25, "compte usdcad-h4 : 80k à 0,25 %");
+  check(!gm26.MIX_SLOTS.includes("usdcad-h4"), "USD/CAD hors du Tout-en-un 80k");
+  const H4c = 4 * 3600_000, tc0 = Date.UTC(2026, 0, 5);
+  const flatc = Array.from({ length: 120 }, (_, i) => { const c = 1.35 + 0.0004 * Math.sin(i); return { time: tc0 + i * H4c, open: c, high: c + 0.0006, low: c - 0.0006, close: c }; });
+  const jumpc = [...flatc, { time: tc0 + 120 * H4c, open: 1.35, high: 1.362, low: 1.3499, close: 1.361 }];
+  const regSig = swr.regressionSignals(jumpc, ccfg, tc0 + 122 * H4c);
+  check(regSig.length >= 1 && regSig.at(-1).side === 1 && regSig.at(-1).time === tc0 + 120 * H4c, "cassure du canal de régression vers le haut détectée");
+  const cadc = ar.quoteToEurBars([{ time: tc0, open: 1.4, high: 1.4, low: 1.4, close: 1.4 }], [{ time: tc0, open: 1.1, high: 1.1, low: 1.1, close: 1.1 }], { quote: "CAD" });
+  check(Math.abs(cadc[0].close - 1.54) < 1e-9, "conversion CAD → EUR : EUR/CAD = EUR/USD × USD/CAD");
+
   // Validation avant le réel (25/12/2026)
   const val = await vite.ssrLoadModule("/src/lib/pro/validation.ts");
   const r1 = val.openRisk([200, 200, 150], 81000, 80500, 80000);
