@@ -241,6 +241,19 @@ try {
     "Test comparison: too early under 20 trades, long streak warning, beyond worst tested streak = watch, low win rate flagged.");
   check(ov.strategyOfSlot("mix20-eurusd").def.key === "range-eurusd" && ov.strategyOfSlot("mix20-eurusd").inMix && ov.strategyOfSlot("asia-gbpusd-80k").tier === 80000, "Overview: all-in-one sub-accounts map to their strategy.");
 
+  // Garde-fou quota des anciennes routes publiques (25/12/2026)
+  const quota = await vite.ssrLoadModule("/server/utils/public-quota.ts");
+  const t0 = Date.UTC(2026, 11, 25, 12);
+  quota.guardPublicRefresh("test-a", 1, t0);
+  quota.guardPublicRefresh("test-a", 1, t0 + 1000);
+  let blocked = false;
+  try { quota.guardPublicRefresh("test-a", 1, t0 + 2000); } catch (e) { blocked = e?.statusCode === 429 || e?.status === 429; }
+  check(blocked, "3e rafraîchissement dans l'heure bloqué (429)");
+  quota.guardPublicRefresh("test-a", 1, t0 + 3_700_000);
+  check(true, "rafraîchissement autorisé après une heure");
+  let dailyBlocked = false;
+  try { for (let i = 0; i < 40; i++) quota.guardPublicRefresh(`test-d${i}`, 2, t0 + 4_000_000 + i); } catch { dailyBlocked = true; }
+  check(dailyBlocked, "plafond journalier de crédits respecté");
   console.log(`Cloud extras checks passed: ${assertions} assertions.`);
 } finally {
   await vite.close();

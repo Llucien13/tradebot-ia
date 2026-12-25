@@ -4,7 +4,7 @@ import { strategySchema, STRATEGY_STORAGE_KEY, BACKTEST_STORAGE_KEY } from "@/li
 import { scalpingSchema, SCALPING_KEY } from "@/lib/scalping/model";
 
 export type CaptureKind = "backtest-h1" | "backtest-scalping" | "optimization";
-const captureSchema = z.object({ kind: z.enum(["backtest-h1", "backtest-scalping", "optimization"]), label: z.string(), capturedAt: z.string().datetime(), payload: z.record(z.unknown()) });
+const captureSchema = z.object({ kind: z.enum(["backtest-h1", "backtest-scalping", "optimization"]), label: z.string(), capturedAt: z.string().datetime(), payload: z.record(z.string(), z.unknown()) });
 export const backupSchema = z.object({
   format: z.literal("tradebot-backup"), version: z.literal(1), id: z.string().uuid(), createdAt: z.string().datetime(),
   codeRevision: z.string(), storage: z.array(z.object({ key: z.string().startsWith("tradebot."), value: z.string() })),

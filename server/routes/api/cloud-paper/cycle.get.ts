@@ -58,7 +58,7 @@ export default defineHandler(async event => {
     const changes = new Map<string, AccountCycle[]>();
     // EUR/USD H4 : bougies H1 Twelve Data (1 crédit, seulement si un compte d'essai est actif) regroupées en H4 UTC ;
     // gestion des positions sur l'EUR/USD M15 déjà téléchargé pour la conversion en euros.
-    let swingSeries: Map<string, (closed: typeof feed.xau) => ReturnType<typeof swingSeriesForM15>> = new Map();
+    const swingSeries: Map<string, (closed: typeof feed.xau) => ReturnType<typeof swingSeriesForM15>> = new Map();
     const swingIds = new Set(swing.map(account => SWING_SLOTS[account.slot]));
     if (swingIds.has("EURUSD_H4")) {
       try {

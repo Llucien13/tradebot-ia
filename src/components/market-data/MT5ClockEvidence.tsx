@@ -7,8 +7,8 @@ import { ftmoRequest } from "@/lib/ftmo-api";
 const evidenceSchema = z.object({
   mode: z.literal("PAPER"), liveEnabled: z.literal(false), ordersSent: z.literal(false),
   server: z.string(), conversionApplied: z.boolean(), conclusion: z.string(),
-  samples: z.array(z.record(z.unknown())),
-  nativeProbe: z.record(z.unknown()).nullable(), nativeProbeError: z.string().nullable(),
+  samples: z.array(z.record(z.string(), z.unknown())),
+  nativeProbe: z.record(z.string(), z.unknown()).nullable(), nativeProbeError: z.string().nullable(),
   tests: z.object({ passed: z.boolean(), tests: z.number(), failures: z.number(), errors: z.number(), output: z.string() }),
 }).passthrough();
 type Evidence = z.infer<typeof evidenceSchema>;

@@ -87,9 +87,10 @@ async function loadSeries(symbol: TwelveSymbol, timeframe: TwelveInterval, outpu
   return candles;
 }
 
-export async function getPaperMarketFeed(apiKey: string): Promise<PaperFeed> {
+export async function getPaperMarketFeed(apiKey: string, beforeRefresh?: () => void): Promise<PaperFeed> {
   if (cache && cache.expires > Date.now()) return cache.data;
   if (pending) return pending;
+  beforeRefresh?.();
   if (retryAfter > Date.now()) {
     throw createError({ statusCode: 429, statusMessage: "Historique paper indisponible récemment. Attendez une minute avant de réessayer." });
   }

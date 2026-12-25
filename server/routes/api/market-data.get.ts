@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { guardPublicRefresh } from "../../utils/public-quota";
 import { useRuntimeConfig } from "nitro/runtime-config";
 import { setResponseHeader } from "nitro/h3";
 import { z } from "zod";
@@ -64,6 +65,7 @@ export default defineHandler(async (event): Promise<MarketDataResponse> => {
   if (!apiKey) return { status: "DEMO", message: "Twelve Data non configuré. Données DEMO fictives utilisées." };
   if (cache && Date.now() < cache.expiresAt) return cache.data;
   if (!pending) {
+    guardPublicRefresh("market-data", 1);
     pending = loadMarketData(apiKey).then((data) => {
       console.info("[MarketData] XAU/USD", { status: data.status, validSeries: data.status === "LIVE" });
       cache = { data, expiresAt: Date.now() + (data.status === "LIVE" ? 300000 : 60000) };

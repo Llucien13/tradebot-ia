@@ -1,4 +1,5 @@
 import { defineHandler } from "nitro";
+import { guardPublicRefresh } from "../../utils/public-quota";
 import { useRuntimeConfig } from "nitro/runtime-config";
 import { createError, setResponseHeader } from "nitro/h3";
 import { z } from "zod";
@@ -15,6 +16,7 @@ export default defineHandler(async event => {
   const config = useRuntimeConfig();
   const apiKey = process.env.TWELVE_DATA_API_KEY?.trim() || (typeof config.twelveDataApiKey === "string" ? config.twelveDataApiKey.trim() : "");
   if (!apiKey) throw createError({ statusCode: 503, statusMessage: "Twelve Data non configuré : conversion EUR/USD réelle impossible." });
+  guardPublicRefresh("paper-fx", 1);
   pending = (async () => {
     let response: Response;
     try { response = await fetch("https://api.twelvedata.com/exchange_rate?symbol=EUR%2FUSD", { headers: { Authorization: `apikey ${apiKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(15000) }); }

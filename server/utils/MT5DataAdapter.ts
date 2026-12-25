@@ -91,17 +91,13 @@ export class MT5DataAdapter {
     const python = await this.python();
     const terminalPath = await this.terminal(connection);
     if (controller.signal.aborted) throw new Error("Opération MT5 annulée.");
-    try {
-      const output = await run(python.executable, ["-c", MT5_READER], JSON.stringify({ ...request, action, terminalPath }), 600000, controller.signal, (pct) => { if (record) record.progress = Math.max(record.progress, Math.min(99, pct)); });
-      let body: unknown;
-      try { body = JSON.parse(output); } catch { throw createError({ statusCode: 502, statusMessage: "Réponse Python MT5 illisible. Aucun historique de remplacement n'est généré." }); }
-      const envelope = z.object({ ok: z.boolean(), message: z.string().optional(), data: z.unknown().optional() }).parse(body);
-      if (!envelope.ok) throw createError({ statusCode: 503, statusMessage: (envelope.message ?? "Lecture MT5 impossible.").slice(0, 1500) });
-      if (record) record.progress = 99;
-      return envelope.data;
-    } catch (e) {
-      throw e;
-    }
+    const output = await run(python.executable, ["-c", MT5_READER], JSON.stringify({ ...request, action, terminalPath }), 600000, controller.signal, (pct) => { if (record) record.progress = Math.max(record.progress, Math.min(99, pct)); });
+    let body: unknown;
+    try { body = JSON.parse(output); } catch { throw createError({ statusCode: 502, statusMessage: "Réponse Python MT5 illisible. Aucun historique de remplacement n'est généré." }); }
+    const envelope = z.object({ ok: z.boolean(), message: z.string().optional(), data: z.unknown().optional() }).parse(body);
+    if (!envelope.ok) throw createError({ statusCode: 503, statusMessage: (envelope.message ?? "Lecture MT5 impossible.").slice(0, 1500) });
+    if (record) record.progress = 99;
+    return envelope.data;
   }
   inspect(input: unknown, signal?: AbortSignal) {
     const connection = mt5ConnectionSchema.parse(input);

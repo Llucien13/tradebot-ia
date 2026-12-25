@@ -18,6 +18,11 @@ const cache = new Map<string, { data: HistoricalData; expires: number }>();
 const pending = new Map<string, Promise<HistoricalData>>();
 let lastRequestAt = 0;
 let blockedUntil = 0;
+// 25/12/2026 : route publique (sans connexion) qui dépense des crédits Twelve Data partagés avec le bot.
+// Plafond de 6 historiques différents par heure et par instance, pour qu'un appel répété ne puisse pas
+// épuiser le quota journalier dont le bot a besoin.
+const HOURLY_CAP = 6;
+let recent: number[] = [];
 
 export default defineHandler(async event => {
   setResponseHeader(event, "Cache-Control", "no-store");
@@ -35,6 +40,9 @@ export default defineHandler(async event => {
   const config = useRuntimeConfig();
   const apiKey = process.env.TWELVE_DATA_API_KEY?.trim() || (typeof config.twelveDataApiKey === "string" ? config.twelveDataApiKey.trim() : "");
   if (!apiKey) throw createError({ statusCode: 503, statusMessage: "Twelve Data non configuré : aucun historique réel disponible. Aucun résultat de backtest ne sera inventé." });
+  recent = recent.filter(t => Date.now() - t < 3_600_000);
+  if (recent.length >= HOURLY_CAP) throw createError({ statusCode: 429, statusMessage: "Protection du quota Twelve Data : 6 historiques différents par heure au maximum. Réessayez plus tard." });
+  recent.push(Date.now());
   lastRequestAt = Date.now();
   const request = (async (): Promise<HistoricalData> => {
     const url = new URL("https://api.twelvedata.com/time_series");

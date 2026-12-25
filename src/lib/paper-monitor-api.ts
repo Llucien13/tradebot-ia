@@ -32,7 +32,7 @@ export const monitorReadySchema = z.object({
   }),
   health: z.object({ mt5: z.enum(["CONNECTED", "DISCONNECTED", "UNKNOWN"]),
     worker: z.object({ status: z.string(), alive: z.boolean(), heartbeat: maybe, cause: z.string().nullable() }),
-    ticks: z.record(z.object({ time: maybe, age: maybe, fresh: z.boolean() })), frameCounts: z.record(n),
+    ticks: z.record(z.string(), z.object({ time: maybe, age: maybe, fresh: z.boolean() })), frameCounts: z.record(z.string(), n),
     m15: z.enum(["LAST_VALIDATED", "INSUFFICIENT", "UNKNOWN"]), lastObserved: maybe,
     lastSignal: z.object({ time: n, side: n }).nullable(), waitingReason: z.string().nullable().optional(),
     waitingAge: maybe.optional(), error: z.string(), storageFault: z.string().nullable(), continuous: z.boolean(),

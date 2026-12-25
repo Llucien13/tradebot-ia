@@ -34,7 +34,7 @@ export const scalpingSchema = z.object({
   burstRiskPercent: z.number().finite().positive().max(100),
   stopDistance: z.number().finite().positive().max(10000),
   signal: strategySchema,
-  setup: scalpingSetupSchema.default({}),
+  setup: scalpingSetupSchema.prefault({}),
 });
 export type ScalpingConfig = z.infer<typeof scalpingSchema>;
 export function defaultScalping(): ScalpingConfig {

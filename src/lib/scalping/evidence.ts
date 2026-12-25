@@ -9,7 +9,7 @@ export const recordedScalpingSchema = z.object({
   controls: z.object({ buySignals: z.number().int().nonnegative(), sellSignals: z.number().int().nonnegative() }).passthrough(),
   trades: z.array(z.object({ direction: z.enum(["BUY", "SELL"]), entry: z.number().finite().positive(), exit: z.number().finite().positive(), initialSL: z.number().finite().positive(), initialTP: z.number().finite().positive(), entryTime: z.number().finite(), exitTime: z.number().finite(), signalTime: z.number().finite(), quantity: z.number().finite().positive(), commission: z.number().finite().nonnegative(), pnl: z.number().finite(), riskMoney: z.number().finite().positive() }).passthrough()),
   bursts: z.array(z.object({ committedRisk: z.number().finite().nonnegative(), budget: z.number().finite().nonnegative(), positions: z.number().int().positive() }).passthrough()),
-  scalping: z.record(z.unknown()), engineVersion: z.string().optional(),
+  scalping: z.record(z.string(), z.unknown()), engineVersion: z.string().optional(),
 }).passthrough();
 export type RecordedScalping = z.infer<typeof recordedScalpingSchema>;
 
@@ -73,7 +73,7 @@ export async function reserveScalpingRun(kind: "backtest-scalping" | "optimizati
     const overlap = (start: number, end: number) => start < settings.end && end > settings.start;
     const recorded = evidence.captures.some(c => {
       if (c.kind !== kind) return false;
-      const parsed = z.object({ settings: z.object({ start: z.number(), end: z.number() }).passthrough(), source: z.string().optional(), history: z.object({ source: z.string() }).passthrough().optional(), scalping: z.record(z.unknown()).optional() }).passthrough().safeParse(c.payload);
+      const parsed = z.object({ settings: z.object({ start: z.number(), end: z.number() }).passthrough(), source: z.string().optional(), history: z.object({ source: z.string() }).passthrough().optional(), scalping: z.record(z.string(), z.unknown()).optional() }).passthrough().safeParse(c.payload);
       if (!parsed.success) throw new Error("Ancien calcul illisible : répétition impossible à exclure.");
       const p = parsed.data;
       if ((p.source ?? p.history?.source) !== source) return false;
