@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { manualTradeCommand } from "@/lib/cloud-paper-api";
+import { useCloud } from "@/lib/pro/cloud-context";
 import { Link } from "react-router-dom";
 import { Activity, ChevronRight, Flag, History, Layers, ListChecks, Scale, Trophy } from "lucide-react";
 import { verdictOf, type VerdictLevel } from "@/lib/pro/expectations";
@@ -180,15 +182,71 @@ export function MyAccount() {
 /** Bloc 2 : ce qui est ouvert maintenant, en clair (marché, achat/vente, gain ou perte). */
 export function OpenNowSimple() {
   const { ref } = useReference();
+  const [open, setOpen] = useState<string | null>(null);
   if (!ref?.configured) return null;
   return <Panel title={ref.positions.length ? `Ouvert maintenant (${ref.positions.length})` : "Ouvert maintenant"} icon={Layers}>
     {!ref.positions.length ? <p className="text-sm text-violet-100/60">Rien d’ouvert. Le bot attend un signal.</p> :
-      <ul className="divide-y divide-white/5">{ref.positions.map(p => <li key={`${p.slot}-${p.entryTime}`} className="flex items-center justify-between gap-3 py-2.5">
-        <span className="flex items-center gap-2 text-base text-white">{marketOf(p.symbol)} <SideTag side={p.side} /></span>
-        <span className={`text-lg font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
-      </li>)}</ul>}
+      <ul className="divide-y divide-white/5">{ref.positions.map(p => { const id = `${p.slot}-${p.entryTime}`; return <li key={id} className="py-1">
+        <button type="button" onClick={() => setOpen(open === id ? null : id)} aria-expanded={open === id} className="flex min-h-11 w-full items-center justify-between gap-3 text-left">
+          <span className="flex items-center gap-2 text-base text-white">{marketOf(p.symbol)} <SideTag side={p.side} /><span className="text-xs text-violet-100/50">{p.label}</span></span>
+          <span className={`text-lg font-semibold tabular-nums ${p.floating == null ? "text-violet-100/60" : tone(p.floating)}`}>{p.floating == null ? "—" : eur(p.floating, true)}</span>
+        </button>
+        {open === id && <Copilot p={p} />}
+      </li>; })}</ul>}
+    {ref.positions.length > 0 && ref.validation && <OpenRiskLine risk={ref.validation.risk} />}
     <p className="mt-2 text-[11px] text-violet-200/50">Tout est fermé automatiquement le vendredi vers 22 h : rien ne reste ouvert le week-end.</p>
   </Panel>;
+}
+
+/** Copilote manuel (25/12/2026) : niveaux du bot, lot adapté à MON compte, et ajout au journal manuel en un geste. */
+const COPILOT_KEY = "tradebot-copilote";
+function readCopilot(): { capital: number; riskPct: number } {
+  try { const v = JSON.parse(localStorage.getItem(COPILOT_KEY) ?? "null"); if (v && v.capital > 0 && v.riskPct > 0) return v; } catch { /* stockage indisponible */ }
+  return { capital: 10000, riskPct: 0.5 };
+}
+const DIGITS: Record<string, number> = { "XAU/USD": 2, "EUR/USD": 5, "GBP/USD": 5, "USD/JPY": 3 };
+function Copilot({ p }: { p: ReferenceSummary["positions"][number] }) {
+  const { session } = useCloud();
+  const [cfg, setCfg] = useState(readCopilot);
+  const [state, setState] = useState<"" | "busy" | "done" | "error">("");
+  const save = (next: { capital: number; riskPct: number }) => { setCfg(next); try { localStorage.setItem(COPILOT_KEY, JSON.stringify(next)); } catch { /* stockage indisponible */ } };
+  const myRisk = cfg.capital * cfg.riskPct / 100;
+  // Même distance de stop que le bot : le lot suit le rapport entre mon risque et le sien.
+  const lots = p.risk && p.risk > 0 ? Math.floor(p.lots * myRisk / p.risk * 100) / 100 : null;
+  const f = (v: number) => v.toLocaleString("fr-FR", { minimumFractionDigits: DIGITS[p.symbol] ?? 2, maximumFractionDigits: DIGITS[p.symbol] ?? 2 });
+  const take = async () => {
+    if (!session || !lots) return;
+    setState("busy");
+    try {
+      await manualTradeCommand(session, { action: "create", trade: { symbol: p.symbol, side: p.side > 0 ? "BUY" : "SELL", lots, entry: p.entry, exit: null, openedAt: new Date().toISOString(), closedAt: null, pnlEUR: null, note: `Copie du bot (${p.label}) · stop ${f(p.sl)} · objectif ${f(p.tp)}` } });
+      setState("done");
+    } catch { setState("error"); }
+  };
+  const input = "mt-1 w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1.5 text-sm text-white tabular-nums";
+  return <div className="mb-2 space-y-2 rounded-xl border border-white/10 bg-black/25 p-3 text-sm">
+    <div className="grid grid-cols-3 gap-2 text-center">
+      <div><p className="text-xs text-violet-100/60">Entrée</p><p className="font-medium tabular-nums text-white">{f(p.entry)}</p></div>
+      <div><p className="text-xs text-violet-100/60">Stop</p><p className="font-medium tabular-nums text-rose-300">{f(p.sl)}</p></div>
+      <div><p className="text-xs text-violet-100/60">Objectif</p><p className="font-medium tabular-nums text-emerald-300">{f(p.tp)}</p></div>
+    </div>
+    <div className="grid grid-cols-2 gap-2">
+      <label className="text-xs text-violet-100/70">Mon capital (€)<input type="number" inputMode="decimal" min={100} step={100} value={cfg.capital} onChange={e => { const v = Number(e.target.value); if (v > 0) save({ ...cfg, capital: v }); }} className={input} /></label>
+      <label className="text-xs text-violet-100/70">Mon risque (%)<input type="number" inputMode="decimal" min={0.05} max={5} step={0.05} value={cfg.riskPct} onChange={e => { const v = Number(e.target.value); if (v > 0 && v <= 5) save({ ...cfg, riskPct: v }); }} className={input} /></label>
+    </div>
+    <p className="text-white">Mon lot : <b className="tabular-nums">{lots == null ? "—" : lots.toLocaleString("fr-FR")}</b> <span className="text-xs text-violet-100/60">(risque {eur(myRisk)} si le stop est touché)</span></p>
+    {lots === 0 && <p className="text-xs text-amber-200">Lot inférieur à 0,01 : capital ou risque trop petits pour copier ce trade.</p>}
+    <button type="button" onClick={() => void take()} disabled={!session || !lots || state === "busy" || state === "done"} className="flex min-h-11 w-full items-center justify-center rounded-xl border border-violet-400/30 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50">{state === "done" ? "✔ Ajouté à mes trades manuels" : state === "busy" ? "Ajout…" : "Je l'ai pris : l'ajouter à mes trades manuels"}</button>
+    {state === "error" && <p className="text-xs text-rose-300">Ajout impossible. Réessayez.</p>}
+    <p className="text-[11px] text-violet-200/50">Aucun ordre n'est envoyé : c'est vous qui passez l'ordre chez votre courtier. Le prix réel peut différer de celui du bot.</p>
+  </div>;
+}
+
+/** Pire cas si tous les stops ouverts sont touchés, comparé aux limites FTMO (25/12/2026). */
+function OpenRiskLine({ risk }: { risk: ReferenceSummary["validation"]["risk"] }) {
+  const tight = risk.dayRoom < 1000 || risk.totalRoom < 1000;
+  return <p className={`mt-2 rounded-xl p-2.5 text-xs ${tight ? "border border-amber-400/30 bg-amber-500/10 text-amber-100" : "border border-white/10 bg-black/20 text-violet-100/80"}`}>
+    {tight ? "⚠ " : "✔ "}Si tous les stops étaient touchés : {eur(-risk.atRisk, true)}. Il resterait {eur(Math.max(0, risk.dayRoom))} avant la limite FTMO du jour.
+  </p>;
 }
 
 /** Bloc 3 : les derniers trades terminés, gagné ou perdu. */
@@ -228,6 +286,7 @@ function TradeDetail({ t }: { t: ReferenceSummary["trades"][number] }) {
       <Row k="Ouverture" v={t.entryTime ? shortDate(t.entryTime) : "—"} />
       <Row k="Fermeture" v={`${shortDate(t.exitTime)}${t.entryTime ? ` · durée ${span(t.exitTime - t.entryTime)}` : ""}`} />
       <Row k="Raison de la sortie" v={EXIT_TXT[t.reason] ?? t.reason} />
+      {t.news && <Row k="Annonce proche" v={t.news} />}
       <Row k="Lots" v={t.lots == null ? "—" : t.lots.toLocaleString("fr-FR")} />
       <Row k="Risque engagé" v={t.risk == null ? "—" : eur(t.risk)} />
       <Row k="Résultat" v={`${eur(t.pnl, true)}${t.r == null ? "" : ` (${t.r >= 0 ? "+" : "−"}${Math.abs(t.r).toFixed(2).replace(".", ",")} R)`}`} />
@@ -278,14 +337,19 @@ export function ReadyForLive() {
   const { ref } = useReference();
   if (!ref?.configured || !ref.readiness) return null;
   const { since, days, trades } = ref.readiness;
-  const verdicts = ref.strategies.map(s => ({ s, v: verdictOf({ key: s.key, wins: s.wins, losses: s.losses, streak: s.streak }) }));
+  const verdicts = ref.strategies.map(s => ({ s, v: verdictOf({ key: s.key, wins: s.wins, losses: s.losses, streak: s.streak, rSum: s.rSum }) }));
   const count = (l: VerdictLevel) => verdicts.filter(x => x.v?.level === l).length;
   const problems = verdicts.filter(x => x.v && (x.v.level === "warn" || x.v.level === "bad"));
   const judged = count("ok") + problems.length;
   const resultsOk = problems.length === 0 && judged >= 4;
   const due = since == null ? null : new Date(since + GOAL_DAYS * 86_400_000).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", year: "numeric" });
   const daysOk = days >= GOAL_DAYS, tradesOk = trades >= GOAL_TRADES;
-  const all = daysOk && tradesOk && resultsOk;
+  const val = ref.validation;
+  const ghosts = val?.ghosts ?? [];
+  const gCount = (st: string) => ghosts.filter(g => g.state === st).length;
+  const ghostsOk = ghosts.length > 0 && gCount("failed") === 0 && gCount("passed") > 0;
+  const ddLimit = -ref.capital * 0.05, ddOk = !!val && val.maxDD > ddLimit;
+  const all = daysOk && tradesOk && resultsOk && ghostsOk && ddOk;
   const Row = ({ ok, label, value, ratio, note }: { ok: boolean; label: string; value: string; ratio: number; note: string }) => <div>
     <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-white">{ok ? "✔ " : ""}{label}</span><span className="text-sm font-semibold tabular-nums text-white">{value}</span></div>
     <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${ok ? "bg-emerald-500" : "bg-violet-400"}`} style={{ width: `${Math.max(0, Math.min(1, ratio)) * 100}%` }} /></div>
@@ -301,7 +365,12 @@ export function ReadyForLive() {
           <span className={`h-2 w-2 shrink-0 rounded-full ${v?.level === "ok" ? "bg-emerald-400" : v?.level === "warn" ? "bg-amber-400" : v?.level === "bad" ? "bg-rose-500" : "bg-slate-400"}`} aria-hidden="true" />{s.label} : {v ? LEVEL_TXT[v.level] : "—"}</li>)}</ul>
         <p className="mt-1 text-xs text-violet-100/70">{problems.length ? `À regarder : ${problems.map(x => x.s.label).join(", ")}.` : judged >= 4 ? "Aucune stratégie en dehors des tests." : "Il faut une vingtaine de trades par stratégie pour juger."}</p>
       </div>
-      <p className={`rounded-xl p-3 text-sm ${all ? "border border-emerald-400/30 bg-emerald-500/10 text-emerald-100" : "border border-white/10 bg-black/20 text-violet-100/80"}`}>{all ? "Les 3 conditions sont remplies : on peut préparer la démo FTMO puis le challenge." : "Pas encore : le bot continue en compte virtuel. Il restera aussi la démo FTMO (4 à 6 semaines) avant le vrai challenge."}</p>
+      {val && <>
+        <Row ok={ghostsOk} label="Challenges FTMO virtuels sans échec" value={`${gCount("passed")} ✔ · ${gCount("running")} en cours · ${gCount("failed")} ✖`} ratio={ghosts.length ? gCount("passed") / ghosts.length : 0} note={gCount("failed") ? "Au moins un challenge virtuel aurait échoué : à analyser avant le réel." : gCount("passed") ? "Aucun échec sur les challenges virtuels démarrés chaque lundi." : "Aucun challenge virtuel n'a encore atteint +10 %."} />
+        <Row ok={ddOk} label="Pire baisse en compte virtuel" value={eur(val.maxDD, true)} ratio={ddLimit ? 1 - val.maxDD / ddLimit : 0} note={`Doit rester au-dessus de ${eur(ddLimit, true)} (moitié de la perte maximale FTMO).`} />
+      </>}
+      <p className={`rounded-xl p-3 text-sm ${all ? "border border-emerald-400/30 bg-emerald-500/10 text-emerald-100" : "border border-white/10 bg-black/20 text-violet-100/80"}`}>{all ? "Les 5 conditions sont remplies : on peut préparer la démo FTMO puis le challenge." : "Pas encore : le bot continue en compte virtuel. Il restera aussi la démo FTMO (4 à 6 semaines) avant le vrai challenge."}</p>
+      <Link to="/validation" className="flex min-h-11 items-center justify-between rounded-xl border border-white/10 px-3 text-sm text-violet-100/85 hover:border-violet-400/40"><span>Voir la validation en détail</span><ChevronRight size={16} /></Link>
     </div>
   </Panel>;
 }
@@ -361,4 +430,63 @@ export function DetailsLink() {
   return <Link to="/details" className="flex min-h-12 items-center justify-between rounded-2xl border border-violet-500/15 bg-[#15102a]/90 px-4 text-sm text-violet-100/80 hover:border-violet-400/40">
     <span>Voir le détail : par stratégie, calendrier, règles FTMO</span><ChevronRight size={16} />
   </Link>;
+}
+
+// ---------- Page « Validation » (25/12/2026) : le détail derrière « Prêt pour le réel ? ». Lecture seule. ----------
+const pct0 = (v: number) => `${Math.round(v * 100)} %`;
+const dayFr = (key: string) => `${key.slice(8, 10)}/${key.slice(5, 7)}`;
+
+export function PassOddsPanel() {
+  const { ref } = useReference();
+  const o = ref?.validation?.odds;
+  if (!o) return null;
+  return <Panel title="Si on lançait le challenge aujourd'hui" icon={Trophy}>
+    <p className="text-3xl font-semibold tabular-nums text-white">{Math.round(o.pass * 100)} <span className="text-base font-normal text-violet-100/70">sur 100 réussis</span></p>
+    <ul className="mt-2 space-y-1 text-sm text-violet-100/85">
+      <li>Échec (une limite touchée) : {pct0(o.fail)}</li>
+      <li>Les 2 phases réussies en moins de 3 mois : {pct0(o.within60)}</li>
+      <li>Durée habituelle des 2 phases : {o.medianDays == null ? "—" : `environ ${Math.round(o.medianDays / 21 * 10) / 10} mois (${o.medianDays} jours de bourse)`}</li>
+    </ul>
+    <p className="mt-2 text-xs text-violet-100/60">{o.note} {o.runs.toLocaleString("fr-FR")} challenges simulés. Pas une promesse : le réel peut faire mieux ou moins bien que les tests.</p>
+  </Panel>;
+}
+
+export function GhostChallengesPanel() {
+  const { ref } = useReference();
+  const ghosts = ref?.validation?.ghosts;
+  if (!ghosts) return null;
+  const ICON = { passed: "✔", failed: "✖", running: "…" } as const;
+  return <Panel title="Challenges virtuels (un par lundi)" icon={Flag}>
+    {!ghosts.length ? <p className="text-sm text-violet-100/60">Pas encore de trade.</p> :
+      <ul className="divide-y divide-white/5">{ghosts.map(g => <li key={g.start} className="flex items-center justify-between gap-3 py-2 text-sm">
+        <span className="text-white">{ICON[g.state]} Départ le {dayFr(g.start)}</span>
+        <span className="text-right"><span className={`font-semibold tabular-nums ${tone(g.result)}`}>{eur(g.result, true)}</span><span className="block text-xs text-violet-100/60">{g.state === "running" ? g.reason : `${g.reason} le ${dayFr(g.endDay ?? g.start)}`}</span></span>
+      </li>)}</ul>}
+    <p className="mt-2 text-xs text-violet-100/60">Phase 1 FTMO sur les vrais trades du compte virtuel : +10 % avec 4 jours de trading minimum, sans perdre 5 % dans la journée ni 10 % au total. Seuls les trades fermés comptent (FTMO compte aussi les positions en cours).</p>
+  </Panel>;
+}
+
+export function StrategyChecksPanel() {
+  const { ref } = useReference();
+  if (!ref?.strategies.length) return null;
+  return <Panel title="Chaque stratégie face aux tests" icon={Scale}>
+    <ul className="divide-y divide-white/5">{ref.strategies.map(s => { const v = verdictOf({ key: s.key, wins: s.wins, losses: s.losses, streak: s.streak, rSum: s.rSum }); return <li key={s.key} className="py-2 text-sm">
+      <span className="flex items-center gap-2 text-white"><span className={`h-2 w-2 rounded-full ${TONE_DOT[v?.level === "ok" ? "green" : v?.level === "warn" || v?.level === "bad" ? "amber" : "gray"]}`} aria-hidden="true" />{s.label} · {v?.short ?? "—"}</span>
+      <span className="block text-xs text-violet-100/70">{v?.text ?? "Pas de référence de test."}</span>
+    </li>; })}</ul>
+  </Panel>;
+}
+
+export function NewsPrepPanel() {
+  const { ref } = useReference();
+  const n = ref?.validation?.news;
+  if (!n) return null;
+  const Line = ({ x }: { x: { tag: string; n: number; pnl: number; wins: number } }) => <li className="flex items-center justify-between gap-3 py-1.5 text-sm"><span className="text-white">{x.tag}</span><span className="text-right tabular-nums"><span className={tone(x.pnl)}>{eur(x.pnl, true)}</span><span className="ml-2 text-xs text-violet-100/60">{x.n} trade{x.n > 1 ? "s" : ""}{x.n ? `, ${Math.round(x.wins / x.n * 100)} % gagnés` : ""}</span></span></li>;
+  return <Panel title="Annonces US : préparation du test de mars" icon={History}>
+    <p className="text-xs font-semibold uppercase tracking-wide text-violet-200">Or M15</p>
+    <ul className="divide-y divide-white/5">{n.goldM15.tagged.map(x => <Line key={x.tag} x={x} />)}<Line x={n.goldM15.other} /></ul>
+    <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-violet-200">Toutes les stratégies</p>
+    <ul className="divide-y divide-white/5">{n.all.tagged.map(x => <Line key={x.tag} x={x} />)}<Line x={n.all.other} /></ul>
+    <p className="mt-2 text-xs text-violet-100/60">Trades entrés à moins de 30 min d'une annonce officielle (emploi, inflation, Fed) ou de 8 h 30 / 10 h à New York. Simple comptage : le bot n'est pas modifié. En mars, on décidera avec ces chiffres s'il faut un filtre.</p>
+  </Panel>;
 }

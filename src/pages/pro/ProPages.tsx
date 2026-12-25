@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { readCloudExport } from "@/lib/cloud-paper-api";
 import { Link } from "react-router-dom";
-import { BarChart3, Bell, BookOpen, ChevronRight, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronRight, Download, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
 import type { ChartPosition } from "@/components/pro/GoldChart";
 // Graphique (lightweight-charts, ~180 Ko) chargé seulement sur les pages qui l'affichent : l'accueil s'ouvre plus vite.
 const LazyGoldChart = lazy(() => import("@/components/pro/GoldChart"));
@@ -15,7 +16,7 @@ import { AsiaTrialPanel, OpenNow, TestComparison, EquityChart, ExportPanel, Ftmo
 import { GOLD_SLOT_LABEL, GOLD_SLOT_RISK, isAsiaSlot, isEurusdSwingSlot, isGoldH1Slot, isSwingSlot } from "@/lib/paper/gold-m15-model";
 import { COMBO_LABEL, COMBO_SLOTS, isComboSlot } from "@/lib/pro/combo";
 import { AccountLine, MarketWatch, Toolbox } from "@/components/pro/mt5";
-import { BotNow, DetailsLink, IsItNormal, LastTradesSimple, MyAccount, OpenNowSimple, ReadyForLive, RefPositions, RefStrategies, RefTrades, ResultSummary, TestAccountsLink, useReference } from "@/components/pro/reference";
+import { BotNow, DetailsLink, GhostChallengesPanel, IsItNormal, LastTradesSimple, MyAccount, NewsPrepPanel, OpenNowSimple, PassOddsPanel, ReadyForLive, RefPositions, RefStrategies, RefTrades, ResultSummary, StrategyChecksPanel, TestAccountsLink, useReference } from "@/components/pro/reference";
 import { ManualTradesPanel } from "@/components/pro/ManualTrades";
 import { useCloud } from "@/lib/pro/cloud-context";
 import { slotTitle } from "@/lib/pro/nav";
@@ -47,6 +48,17 @@ export function ProDetails() {
     <RefTrades />
     <MonthCalendar defaultScope="all" />
     <TestAccountsLink />
+  </>;
+}
+
+// Validation avant le réel (25/12/2026) : chances de réussite, challenges virtuels, stratégies, annonces.
+export function ProValidation() {
+  return <>
+    <ReadyForLive />
+    <PassOddsPanel />
+    <GhostChallengesPanel />
+    <StrategyChecksPanel />
+    <NewsPrepPanel />
   </>;
 }
 
@@ -224,7 +236,20 @@ export function ProStrategy() {
 }
 
 export function ProSettings() {
-  const { gold, snapshot, logout } = useCloud();
+  const { gold, snapshot, logout, session } = useCloud();
+  const [exporting, setExporting] = useState<"" | "busy" | "done" | "error">("");
+  const exportAll = async () => {
+    if (!session) return;
+    setExporting("busy");
+    try {
+      const data = await readCloudExport(session);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url; a.download = `tradebot-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setExporting("done");
+    } catch { setExporting("error"); }
+  };
   return <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 [&>*]:min-w-0">
     <EngineControl />
     <NotificationsPanel />
@@ -236,6 +261,12 @@ export function ProSettings() {
       <button onClick={() => void logout()} className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><LogOut size={16} />Se déconnecter</button>
     </Panel>
     <SystemStatus />
+    <Panel title="Sauvegarde" icon={Download}>
+      <p className="text-sm text-violet-100/70">Une copie automatique est faite chaque dimanche (8 semaines gardées). Vous pouvez aussi télécharger tout le compte (trades, positions, trades manuels) en un fichier.</p>
+      <button onClick={() => void exportAll()} disabled={!session || exporting === "busy"} className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50"><Download size={16} />{exporting === "busy" ? "Préparation…" : "Télécharger ma sauvegarde"}</button>
+      {exporting === "done" && <p className="mt-2 text-xs text-emerald-300">Fichier téléchargé.</p>}
+      {exporting === "error" && <p className="mt-2 text-xs text-rose-300">Téléchargement impossible. Réessayez.</p>}
+    </Panel>
     <Panel title="Installer l’application" icon={ScrollText}>
       <p className="text-sm text-violet-100/70"><b className="text-white">iPhone :</b> ouvrez ce site dans Safari, bouton Partager, puis « Sur l’écran d’accueil ». <b className="text-white">PC :</b> la même adresse dans le navigateur, ou l’application Windows.</p>
     </Panel>
@@ -253,6 +284,7 @@ export function ProNotifications() {
 export function ProMore() {
   const items = [
     { to: "/details", label: "Détail de mon compte (stratégies, calendrier, FTMO)", icon: BarChart3 },
+    { to: "/validation", label: "Validation avant le réel", icon: Target },
     { to: "/trading", label: "Trading détaillé (vue MT5)", icon: ScrollText },
     { to: "/mes-trades", label: "Mes trades manuels", icon: NotebookPen },
     { to: "/comptes", label: "Comptes de test", icon: Layers },

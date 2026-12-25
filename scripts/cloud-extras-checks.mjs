@@ -241,6 +241,39 @@ try {
     "Test comparison: too early under 20 trades, long streak warning, beyond worst tested streak = watch, low win rate flagged.");
   check(ov.strategyOfSlot("mix20-eurusd").def.key === "range-eurusd" && ov.strategyOfSlot("mix20-eurusd").inMix && ov.strategyOfSlot("asia-gbpusd-80k").tier === 80000, "Overview: all-in-one sub-accounts map to their strategy.");
 
+  // Validation avant le réel (25/12/2026)
+  const val = await vite.ssrLoadModule("/src/lib/pro/validation.ts");
+  const r1 = val.openRisk([200, 200, 150], 81000, 80500, 80000);
+  check(r1.atRisk === 550 && r1.worstDay === -50 && r1.dayRoom === 3950, "risque ouvert : pire cas du jour et marge FTMO");
+  check(r1.totalRoom === 8450, "risque ouvert : marge sur la perte maximale");
+  check(val.maxDrawdown([{ key: "a", entryTime: 1, exitTime: 1, pnl: 500 }, { key: "a", entryTime: 2, exitTime: 2, pnl: -800 }, { key: "a", entryTime: 3, exitTime: 3, pnl: 200 }]) === -800, "baisse maximale");
+  const mon = Date.UTC(2026, 11, 7, 9), dayMs = 86_400_000;
+  const win = [0, 1, 2, 3].map(i => ({ key: "gold-m15", entryTime: mon + i * dayMs, exitTime: mon + i * dayMs + 3600_000, pnl: 2100 }));
+  const g1 = val.ghostChallenges(win, 80000, mon + 10 * dayMs);
+  check(g1.length === 2 && g1[g1.length - 1].state === "passed" && g1[g1.length - 1].days === 4, "challenge fantôme réussi après 4 jours à +8 400 €");
+  const lose = [{ key: "gold-m15", entryTime: mon, exitTime: mon + 3600_000, pnl: -2500 }, { key: "gold-m15", entryTime: mon + 2 * 3600_000, exitTime: mon + 3 * 3600_000, pnl: -1600 }];
+  const g2 = val.ghostChallenges(lose, 80000, mon + dayMs);
+  check(g2[0].state === "failed" && /jour/.test(g2[0].reason), "challenge fantôme échoué sur la perte du jour (−4 100 €)");
+  check(val.ghostChallenges([], 80000, mon).length === 0, "aucun challenge fantôme sans trade");
+  const o1 = val.passOdds(0, 500), o2 = val.passOdds(0, 500);
+  check(o1.pass === o2.pass && o1.pass > 0.5 && o1.pass <= 1 && o1.pass + o1.fail <= 1, "probabilité de réussite reproductible et cohérente");
+  check(val.passOdds(0, 200, [-5000, 0, 0, 0, 0, 0, 0]).fail === 1, "série perdante : échec certain");
+  check(val.newsTagOf(Date.parse("2027-01-08T13:35:00Z")) === "Emploi US (NFP)", "annonce NFP reconnue");
+  check(val.newsTagOf(Date.parse("2026-12-22T15:10:00Z")) === "10 h 00 New York", "heure fixe 10 h New York reconnue");
+  check(val.newsTagOf(Date.parse("2026-12-22T12:00:00Z")) === null, "pas d'annonce à 7 h New York");
+  const ns = val.newsStats([{ key: "x", entryTime: Date.parse("2026-12-22T15:10:00Z"), exitTime: 0, pnl: 100 }, { key: "x", entryTime: Date.parse("2026-12-22T12:00:00Z"), exitTime: 0, pnl: -50 }]);
+  check(ns.tagged.length === 1 && ns.tagged[0].n === 1 && ns.other.pnl === -50, "statistiques annonces");
+  const an = await vite.ssrLoadModule("/src/lib/pro/anomalies.ts");
+  const st = { balance: 80000, account: { initialCapital: 80000 }, rules: { reference: { riskPercent: 0.25 } }, trades: [{ id: "t1", exitTime: mon, r: -2.6 }],
+    positions: [{ id: "p1", side: 1, entry: 2000, sl: 2010, tp: 2040, riskEUR: 200, entryTime: mon }, { id: "p2", side: -1, entry: 2000, sl: 2010, tp: 1960, riskEUR: 400, entryTime: mon - 6 * dayMs }] };
+  const tags = an.detectAnomalies("mix-gold", "Or M15", st, mon + 3600_000).map(x => x.tag);
+  check(tags.includes("anomaly-mix-gold-p1-levels") && tags.includes("anomaly-mix-gold-p2-risk") && tags.includes("anomaly-mix-gold-p2-age") && tags.includes("anomaly-mix-gold-t1-loss"), "anomalies détectées");
+  check(!tags.includes("anomaly-mix-gold-p2-levels") && !tags.includes("anomaly-mix-gold-p1-risk"), "pas de fausse anomalie");
+  check(an.detectAnomalies("mix-gold", "Or M15", st, mon + 3 * dayMs).every(x => !x.tag.endsWith("t1-loss")), "vieux trades ignorés");
+  const verdicts25 = await vite.ssrLoadModule("/src/lib/pro/expectations.ts");
+  check(verdicts25.verdictOf({ key: "gold-h1", wins: 12, losses: 18, streak: 1, rSum: -12 }).short === "Gain moyen faible", "gain moyen trop faible signalé");
+  check(verdicts25.verdictOf({ key: "gold-h1", wins: 12, losses: 18, streak: 1, rSum: 6 }).level === "ok", "gain moyen conforme");
+
   // Garde-fou quota des anciennes routes publiques (25/12/2026)
   const quota = await vite.ssrLoadModule("/server/utils/public-quota.ts");
   const t0 = Date.UTC(2026, 11, 25, 12);

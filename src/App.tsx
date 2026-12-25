@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Navigate, Routes, Route } from "react-router-dom";
 import NotFound from "./pages/NotFound";
 import ProLayout from "./components/pro/ProLayout";
-import { ProAccounts, ProChart, ProDetails, ProHome, ProJournal, ProManual, ProMore, ProNotifications, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading } from "./pages/pro/ProPages";
+import { ProAccounts, ProChart, ProDetails, ProHome, ProJournal, ProManual, ProMore, ProNotifications, ProPositions, ProSettings, ProStats, ProStrategy, ProTrading, ProValidation } from "./pages/pro/ProPages";
 
 // Anciennes pages PC (MT5) chargées seulement à l'ouverture : démarrage plus léger de l'appli iPhone / PC.
 const Index = lazy(() => import("./pages/Index"));
@@ -38,6 +38,7 @@ const App = () => (
               <Route path="/" element={<ProHome />} />
               <Route path="/graphique" element={<ProChart />} />
               <Route path="/details" element={<ProDetails />} />
+              <Route path="/validation" element={<ProValidation />} />
               <Route path="/trading" element={<ProTrading />} />
               <Route path="/positions" element={<ProPositions />} />
               <Route path="/journal" element={<ProJournal />} />

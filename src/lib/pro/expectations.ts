@@ -1,4 +1,5 @@
 import type { OverviewRow } from "@/lib/pro/overview";
+import { BACKTEST_STRATEGIES } from "@/lib/pro/backtest-expect";
 
 /**
  * Ce qu'annoncent les tests pour chaque stratégie (replay du moteur de production, 01/02/2024 → 26/11/2026,
@@ -28,7 +29,7 @@ export const MIN_TRADES = 20;
 const pct = (v: number) => `${Math.round(v)} %`;
 
 /** Verdict « est-ce normal ? » d'une stratégie, à partir de ses trades PAPER. */
-export function verdictOf(row: Pick<OverviewRow, "key" | "wins" | "losses" | "streak">): Verdict | null {
+export function verdictOf(row: Pick<OverviewRow, "key" | "wins" | "losses" | "streak"> & { rSum?: number }): Verdict | null {
   const x = EXPECTED[row.key];
   if (!x) return null;
   const n = row.wins + row.losses;
@@ -41,6 +42,12 @@ export function verdictOf(row: Pick<OverviewRow, "key" | "wins" | "losses" | "st
   // Écart « anormal » : plus de 2 écarts-types sous le taux des tests.
   const p = x.winRate / 100, low = (p - 2 * Math.sqrt(p * (1 - p) / n)) * 100;
   if (wr < low) return { level: "warn", short: "Sous les tests", text: `${pct(wr)} de trades gagnés contre ${pct(x.winRate)} dans les tests (${n} trades) : en dessous de l’attendu.` };
+  // 25/12/2026 : gain moyen par trade (en R) comparé au backtest, plus de 2 écarts-types en dessous = à regarder.
+  const b = BACKTEST_STRATEGIES[row.key === "gold-m15-075" ? "gold-m15" : row.key];
+  if (b && row.rSum != null) {
+    const avg = row.rSum / n, lowR = b.avgR - 2 * b.sdR / Math.sqrt(n), r2 = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: 2, signDisplay: "exceptZero" });
+    if (avg < lowR) return { level: "warn", short: "Gain moyen faible", text: `Gain moyen ${r2(avg)} R par trade contre ${r2(b.avgR)} R dans les tests (${n} trades) : en dessous de l’attendu.` };
+  }
   return { level: "ok", short: "Normal", text: `${pct(wr)} de trades gagnés contre ${pct(x.winRate)} dans les tests (${n} trades) : conforme.` };
 }
 

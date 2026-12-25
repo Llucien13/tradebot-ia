@@ -100,7 +100,7 @@ function Shell() {
           <span>{error || notice}</span><button onClick={clearMessages} className="text-xs underline">OK</button>
         </div>}
         {/* Accueil : le tableau Bilan sert de sélecteur ; pages sans compte : pas de sélecteur. */}
-        {!["/", "/graphique", "/details", "/plus", "/mes-trades", "/notifications", "/comptes"].includes(location.pathname) && <AccountSwitcher />}
+        {!["/", "/graphique", "/details", "/validation", "/plus", "/mes-trades", "/notifications", "/comptes"].includes(location.pathname) && <AccountSwitcher />}
         <Outlet />
       </main>
 

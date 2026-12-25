@@ -21,6 +21,9 @@ import { saveGoldMarket, saveMarket } from "../../../utils/cloud-paper-market";
 import { accountsCycleMessages, dayLossWarning, isDailySummaryCycle, overviewSummaryMessage, pushAlreadySent, sendPushToUser, type AccountCycle } from "../../../utils/cloud-push";
 import type { GoldM15State, GoldSlot } from "../../../../src/lib/paper/gold-m15-model";
 import { ftmoChallenge } from "../../../../src/lib/pro/ftmo";
+import { detectAnomalies } from "../../../../src/lib/pro/anomalies";
+import { strategyOfSlot } from "../../../../src/lib/pro/overview";
+import { MIX_GROUPS } from "../../../../src/lib/paper/gold-m15-model";
 
 // Called every 15 minutes by the Supabase scheduler (pg_cron) and GitHub Actions (backup),
 // and once a day by the Vercel cron.
@@ -181,6 +184,17 @@ export default defineHandler(async event => {
           const warning = dayLossWarning(states, feed.fetchedAt);
           if (warning?.tag && !(await pushAlreadySent(settings, userId, warning.tag))) notified += await sendPushToUser(settings, userId, [warning]);
         } catch (error) { console.error("Alerte perte du jour non calculée :", error instanceof Error ? error.message : "erreur inconnue"); }
+        // Détecteur d'anomalies (25/12/2026) sur le compte 80k : une notification par anomalie, jamais de correction automatique.
+        try {
+          for (const slot of MIX_GROUPS.mix) {
+            const a = states[slot as GoldSlot];
+            if (!a) continue;
+            for (const x of detectAnomalies(slot, strategyOfSlot(slot as GoldSlot)?.def.short ?? slot, a.state, feed.fetchedAt)) {
+              if (await pushAlreadySent(settings, userId, x.tag)) continue;
+              notified += await sendPushToUser(settings, userId, [{ title: "🔎 Anomalie détectée (compte 80k)", body: `${x.text} Rien n'a été modifié : à vérifier. (PAPER)`, tag: x.tag }]);
+            }
+          }
+        } catch (error) { console.error("Contrôle d'anomalies non réalisé :", error instanceof Error ? error.message : "erreur inconnue"); }
       }
     }
     if (summary) {

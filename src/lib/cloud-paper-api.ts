@@ -392,6 +392,11 @@ export type ManualTradeCommand =
   | { action: "delete"; id: string };
 
 /** Journal des trades manuels (aucun ordre envoyé). */
+/** Export complet en JSON (comptes PAPER + trades manuels), pour garder une copie chez soi (25/12/2026). */
+export async function readCloudExport(session: CloudPaperSession): Promise<unknown> {
+  return cloudRequest<unknown>("/api/cloud-paper/export", session);
+}
+
 export async function readManualTrades(session: CloudPaperSession): Promise<ManualTrade[]> {
   const parsed = manualListSchema.safeParse(await cloudRequest<unknown>("/api/cloud-paper/manual", session));
   if (!parsed.success) throw new Error("Journal manuel illisible.");
