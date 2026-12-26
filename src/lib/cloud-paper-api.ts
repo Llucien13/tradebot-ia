@@ -169,6 +169,47 @@ export async function signInCloudPaper(email: string, password: string): Promise
   return { authenticated: true };
 }
 
+/** Adresse e-mail du compte connecté (27/12/2026). */
+export async function readCloudAccountEmail(): Promise<string | null> {
+  const client = await cloudAuthClient();
+  const { data } = await client.auth.getSession();
+  return data.session?.user.email ?? null;
+}
+
+const accountErrorMessage = (error: { message?: string; status?: number; code?: string }) => {
+  const m = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
+  if (m.includes("email_exists") || m.includes("already been registered")) return "Cette adresse e-mail est déjà utilisée.";
+  if (m.includes("same_password") || m.includes("should be different")) return "Le nouveau mot de passe doit être différent de l’ancien.";
+  if (m.includes("weak_password") || m.includes("password should")) return "Mot de passe trop faible : au moins 8 caractères, mélangez lettres et chiffres.";
+  if (m.includes("email_address_invalid") || m.includes("invalid format")) return "Adresse e-mail invalide.";
+  if (m.includes("reauthentication")) return "Par sécurité, déconnectez-vous puis reconnectez-vous avant de réessayer.";
+  if (error.status === 429) return "Trop de tentatives. Réessayez plus tard.";
+  return "Modification impossible pour le moment. Réessayez plus tard.";
+};
+
+/**
+ * Changement d'adresse e-mail (27/12/2026) : Supabase envoie un lien de confirmation ; l'adresse ne change qu'après le clic.
+ * Selon les réglages Supabase, un lien est aussi envoyé à l'ancienne adresse et les deux doivent être confirmés.
+ */
+export async function changeCloudEmail(newEmail: string): Promise<void> {
+  const client = await cloudAuthClient();
+  const redirect = typeof window !== "undefined" ? window.location.origin : undefined;
+  const { error } = await client.auth.updateUser({ email: newEmail.trim() }, redirect ? { emailRedirectTo: redirect } : undefined);
+  if (error) throw new Error(accountErrorMessage(error));
+}
+
+/** Changement de mot de passe (27/12/2026) : l'ancien mot de passe est vérifié par une reconnexion avant d'enregistrer le nouveau. */
+export async function changeCloudPassword(currentPassword: string, newPassword: string): Promise<void> {
+  const client = await cloudAuthClient();
+  const { data } = await client.auth.getSession();
+  const email = data.session?.user.email;
+  if (!email) throw new Error("Session Cloud expirée; reconnectez-vous.");
+  const check = await client.auth.signInWithPassword({ email, password: currentPassword });
+  if (check.error) throw new Error(check.error.status === 400 ? "Mot de passe actuel incorrect." : authErrorMessage(check.error, "login"));
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) throw new Error(accountErrorMessage(error));
+}
+
 async function cloudRequest<T>(
   path: string,
   session: CloudPaperSession,

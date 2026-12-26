@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { readCloudExport } from "@/lib/cloud-paper-api";
+import { changeCloudEmail, changeCloudPassword, readCloudAccountEmail, readCloudExport } from "@/lib/cloud-paper-api";
 import { Link } from "react-router-dom";
-import { BarChart3, Bell, BookOpen, ChevronRight, Download, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target } from "lucide-react";
+import { BarChart3, Bell, BookOpen, ChevronRight, Download, Layers, LogOut, NotebookPen, ScrollText, Settings, ShieldCheck, Target, UserRound } from "lucide-react";
 import type { ChartPosition } from "@/components/pro/GoldChart";
 // Graphique (lightweight-charts, ~180 Ko) chargé seulement sur les pages qui l'affichent : l'accueil s'ouvre plus vite.
 const LazyGoldChart = lazy(() => import("@/components/pro/GoldChart"));
@@ -235,6 +235,52 @@ export function ProStrategy() {
   </div>;
 }
 
+/** Mon compte (27/12/2026) : changer l'adresse e-mail ou le mot de passe de connexion. Les valeurs restent dans le navigateur et partent directement chez Supabase. */
+function AccountPanel() {
+  const [email, setEmail] = useState<string | null>(null);
+  const [newEmail, setNewEmail] = useState("");
+  const [cur, setCur] = useState(""); const [pw1, setPw1] = useState(""); const [pw2, setPw2] = useState("");
+  const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string; part: "mail" | "pw" } | null>(null);
+  const [busy, setBusy] = useState<"" | "mail" | "pw">("");
+  useEffect(() => { readCloudAccountEmail().then(setEmail).catch(() => setEmail(null)); }, []);
+  const submitMail = async () => {
+    const v = newEmail.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return setMsg({ kind: "err", text: "Adresse e-mail invalide.", part: "mail" });
+    if (email && v.toLowerCase() === email.toLowerCase()) return setMsg({ kind: "err", text: "C’est déjà votre adresse actuelle.", part: "mail" });
+    setBusy("mail"); setMsg(null);
+    try { await changeCloudEmail(v); setNewEmail(""); setMsg({ kind: "ok", text: `Lien de confirmation envoyé à ${v}. Ouvrez-le pour valider : l’adresse ne change qu’après ce clic (un lien peut aussi arriver sur l’ancienne adresse).`, part: "mail" }); }
+    catch (e) { setMsg({ kind: "err", text: e instanceof Error ? e.message : "Modification impossible.", part: "mail" }); }
+    finally { setBusy(""); }
+  };
+  const submitPw = async () => {
+    if (pw1.length < 8) return setMsg({ kind: "err", text: "Le nouveau mot de passe doit faire au moins 8 caractères.", part: "pw" });
+    if (pw1 !== pw2) return setMsg({ kind: "err", text: "Les deux nouveaux mots de passe ne sont pas identiques.", part: "pw" });
+    setBusy("pw"); setMsg(null);
+    try { await changeCloudPassword(cur, pw1); setCur(""); setPw1(""); setPw2(""); setMsg({ kind: "ok", text: "Mot de passe modifié. Utilisez-le à la prochaine connexion, sur tous vos appareils.", part: "pw" }); }
+    catch (e) { setMsg({ kind: "err", text: e instanceof Error ? e.message : "Modification impossible.", part: "pw" }); }
+    finally { setBusy(""); }
+  };
+  const input = "mt-1 w-full min-h-11 rounded-xl border border-white/10 bg-black/30 px-3 text-sm text-white";
+  const btn = "mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50";
+  const Note = ({ part }: { part: "mail" | "pw" }) => msg && msg.part === part ? <p role="status" className={`mt-2 text-xs ${msg.kind === "ok" ? "text-emerald-300" : "text-rose-300"}`}>{msg.text}</p> : null;
+  return <Panel title="Mon compte" icon={UserRound}>
+    <p className="text-sm text-violet-100/70">Adresse de connexion : <span className="text-white">{email ?? "—"}</span></p>
+    <form className="mt-3" onSubmit={e => { e.preventDefault(); void submitMail(); }}>
+      <label className="text-xs text-violet-100/70">Nouvelle adresse e-mail<input type="email" autoComplete="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} className={input} /></label>
+      <button type="submit" disabled={busy !== "" || !newEmail} className={btn}>{busy === "mail" ? "Envoi…" : "Changer l’adresse e-mail"}</button>
+      <Note part="mail" />
+    </form>
+    <form className="mt-5 border-t border-white/10 pt-4" onSubmit={e => { e.preventDefault(); void submitPw(); }}>
+      <input type="email" autoComplete="username" value={email ?? ""} readOnly hidden />
+      <label className="block text-xs text-violet-100/70">Mot de passe actuel<input type="password" autoComplete="current-password" value={cur} onChange={e => setCur(e.target.value)} className={input} /></label>
+      <label className="mt-2 block text-xs text-violet-100/70">Nouveau mot de passe (8 caractères minimum)<input type="password" autoComplete="new-password" value={pw1} onChange={e => setPw1(e.target.value)} className={input} /></label>
+      <label className="mt-2 block text-xs text-violet-100/70">Confirmer le nouveau mot de passe<input type="password" autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} className={input} /></label>
+      <button type="submit" disabled={busy !== "" || !cur || !pw1 || !pw2} className={btn}>{busy === "pw" ? "Modification…" : "Changer le mot de passe"}</button>
+      <Note part="pw" />
+    </form>
+  </Panel>;
+}
+
 export function ProSettings() {
   const { gold, snapshot, logout, session } = useCloud();
   const [exporting, setExporting] = useState<"" | "busy" | "done" | "error">("");
@@ -261,6 +307,7 @@ export function ProSettings() {
       <button onClick={() => void logout()} className="mt-4 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5"><LogOut size={16} />Se déconnecter</button>
     </Panel>
     <SystemStatus />
+    <AccountPanel />
     <Panel title="Sauvegarde" icon={Download}>
       <p className="text-sm text-violet-100/70">Une copie automatique est faite chaque dimanche (8 semaines gardées). Vous pouvez aussi télécharger tout le compte (trades, positions, trades manuels) en un fichier.</p>
       <button onClick={() => void exportAll()} disabled={!session || exporting === "busy"} className="mt-3 flex min-h-11 items-center gap-2 rounded-xl border border-violet-400/30 px-4 text-sm text-violet-100 hover:bg-white/5 disabled:opacity-50"><Download size={16} />{exporting === "busy" ? "Préparation…" : "Télécharger ma sauvegarde"}</button>
