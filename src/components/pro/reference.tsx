@@ -133,17 +133,40 @@ function SideTag({ side }: { side: number }) {
 }
 const shortDate = (time: number) => new Date(time).toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Barre de règle FTMO : libellé, valeur, barre de progression et phrase claire en dessous. */
-function RuleBar({ label, value, ratio, note, color }: { label: string; value: string; ratio: number; note: string; color: string }) {
-  const r = Math.max(0, Math.min(1, ratio));
+/** Petite courbe du résultat cumulé jour par jour (29/12/2026, accueil en tuiles). */
+function Sparkline({ days }: { days: Record<string, { pnl: number }> }) {
+  const keys = Object.keys(days).sort();
+  if (keys.length < 2) return null;
+  let cum = 0; const pts = [0, ...keys.map(k => (cum += days[k].pnl))];
+  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
+  const d = pts.map((v, i) => `${i ? "L" : "M"}${(i / (pts.length - 1) * 320).toFixed(1)} ${(50 - (v - lo) / span * 44).toFixed(1)}`).join(" ");
+  return <svg viewBox="0 0 320 54" preserveAspectRatio="none" className="mt-3 block h-14 w-full" aria-hidden="true"><path d={d} fill="none" stroke="#a78bfa" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" /></svg>;
+}
+
+/** Anneau de progression vers l'objectif FTMO. */
+function Ring({ ratio, label }: { ratio: number; label: string }) {
+  const r = 31, c = 2 * Math.PI * r, v = Math.max(0, Math.min(1, ratio));
+  return <svg width="78" height="78" viewBox="0 0 78 78" role="img" aria-label={`${label} de l’objectif atteint`}>
+    <circle cx="39" cy="39" r={r} fill="none" stroke="#2a1f45" strokeWidth="9" />
+    {v > 0 && <circle cx="39" cy="39" r={r} fill="none" stroke="#e879f9" strokeWidth="9" strokeLinecap="round" strokeDasharray={`${(v * c).toFixed(1)} ${c.toFixed(1)}`} transform="rotate(-90 39 39)" />}
+    <text x="39" y="44" textAnchor="middle" fontSize="16" fontWeight="700" fill="#f5f3ff">{label}</text>
+  </svg>;
+}
+
+/** Barre de limite FTMO compacte (tuile « Limites »). */
+function MiniLimit({ label, used, max }: { label: string; used: number; max: number }) {
+  const ratio = max > 0 ? used / max : 0;
+  const color = ratio >= 0.6 ? "bg-rose-500" : ratio >= 0.3 ? "bg-amber-400" : "bg-emerald-400";
   return <div>
-    <div className="flex items-baseline justify-between gap-2"><span className="text-sm text-white">{label}</span><span className="text-sm font-semibold tabular-nums text-white">{value}</span></div>
-    <div className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-white/10"><div className={`h-full rounded-full ${color}`} style={{ width: `${r * 100}%` }} /></div>
-    <p className="mt-1 text-xs text-violet-100/70">{note}</p>
+    <p className="text-xs text-violet-100/80">{label}</p>
+    <div className="mt-1 h-2 rounded-full bg-[#2a1f45]" role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={Math.round(used)}><div className={`h-2 rounded-full ${color}`} style={{ width: `${Math.max(used > 0 ? 3 : 0, Math.min(100, ratio * 100))}%` }} /></div>
+    <p className="mt-1 text-[11px] text-violet-100/70">reste {eur(Math.max(0, max - used))}</p>
   </div>;
 }
 
-/** Bloc 1 : où j'en suis. Un grand chiffre, aujourd'hui / semaine, et les 3 règles FTMO en clair. */
+const tile = "rounded-[22px] border border-violet-400/20 bg-[#17102b] p-4";
+
+/** Accueil en tuiles (piste 1 choisie le 29/12/2026) : compte, objectif FTMO, limites, jour, semaine. Mêmes chiffres qu'avant. */
 export function MyAccount() {
   const { ref, loading, error } = useReference();
   if (error) return <Panel title="Mon compte" icon={Trophy}><p className="text-sm text-rose-300">{error}</p></Panel>;
@@ -153,29 +176,40 @@ export function MyAccount() {
   const today = ref.periods.today.net + ref.floating, week = ref.periods.week.net + ref.floating;
   const target = ref.ftmo.target, dayMax = -ref.ftmo.dayLimit, totalMax = -ref.ftmo.maxLossLimit;
   const dayLoss = Math.max(0, -ref.ftmo.dayResult), totalLoss = Math.max(0, -result);
-  const danger = (used: number, max: number) => used / max >= 0.6 ? "bg-rose-500" : used / max >= 0.3 ? "bg-amber-400" : "bg-emerald-500";
-  return <section className="rounded-2xl border border-violet-500/20 bg-[#15102a]/90 p-5">
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-base font-semibold text-white">Mon compte FTMO 80 000 €</p>
-      {!ref.running && <Pill tone="amber">bot en pause</Pill>}
+  const since = ref.readiness.since ? new Date(ref.readiness.since).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit" }) : null;
+  const goal = Math.max(0, result) / target, goalLabel = `${Math.min(100, Math.floor(goal * 100))} %`;
+  const t = ref.periods.today, w = ref.periods.week;
+  return <section aria-label="Mon compte FTMO 80 000 €" className="grid grid-cols-2 gap-2.5">
+    <div className={`${tile} col-span-2`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-semibold uppercase tracking-wider text-violet-300">Compte FTMO 80k · virtuel</p>
+        {!ref.running && <Pill tone="amber">bot en pause</Pill>}
+      </div>
+      <p className="mt-1.5 text-4xl font-bold tabular-nums tracking-tight text-white">{eur(ref.equity)}</p>
+      <p className={`mt-0.5 text-sm font-semibold tabular-nums ${tone(result)}`}>{eur(result, true)}{since ? ` depuis le ${since}` : ""} ({pctv >= 0 ? "+" : "−"}{Math.abs(pctv).toFixed(1).replace(".", ",")} %)</p>
+      <Sparkline days={ref.days} />
     </div>
-    <p className="mt-4 text-sm text-violet-100/80">Résultat depuis le début</p>
-    <p className={`text-5xl font-bold tabular-nums ${tone(result)}`}>{eur(result, true)}</p>
-    <p className={`mt-1 text-base tabular-nums ${tone(result)}`}>{pctv >= 0 ? "+" : "−"}{Math.abs(pctv).toFixed(2).replace(".", ",")} %</p>
-    <div className="mt-5 grid grid-cols-2 gap-3">
-      <div className="rounded-xl bg-black/25 p-3"><p className="text-sm text-violet-100/80">Aujourd’hui</p><p className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone(today)}`}>{eur(today, true)}</p></div>
-      <div className="rounded-xl bg-black/25 p-3"><p className="text-sm text-violet-100/80">Cette semaine</p><p className={`mt-0.5 text-2xl font-semibold tabular-nums ${tone(week)}`}>{eur(week, true)}</p></div>
+    <div className={`${tile} flex flex-col gap-2`}>
+      <p className="text-xs font-semibold text-violet-300">Objectif FTMO</p>
+      <Ring ratio={goal} label={goalLabel} />
+      <p className="text-xs text-violet-100/80">{result >= target ? "Objectif atteint 🎉" : `${eur(Math.max(0, result))} sur ${eur(target)}`}</p>
     </div>
-    <div className="mt-6 space-y-4 border-t border-white/10 pt-4">
-      <p className="text-sm font-semibold uppercase tracking-wide text-violet-200">Règles FTMO</p>
-      <RuleBar label="Objectif (+10 %)" value={`+${eur(target)}`} ratio={result / target} color="bg-emerald-500"
-        note={result >= target ? "Objectif atteint 🎉" : `Il reste ${eur(target - result)} à gagner.`} />
-      <RuleBar label="Perte max du jour (−5 %)" value={`−${eur(dayMax)}`} ratio={dayLoss / dayMax} color={danger(dayLoss, dayMax)}
-        note={dayLoss === 0 ? "Aucune perte aujourd’hui." : `Perdu aujourd’hui : ${eur(dayLoss)} · marge restante ${eur(dayMax - dayLoss)}.`} />
-      <RuleBar label="Perte max totale (−10 %)" value={`−${eur(totalMax)}`} ratio={totalLoss / totalMax} color={danger(totalLoss, totalMax)}
-        note={totalLoss === 0 ? "Le compte est au-dessus de son départ." : `Marge restante avant échec : ${eur(totalMax - totalLoss)}.`} />
+    <div className={`${tile} flex flex-col gap-2.5`}>
+      <p className="text-xs font-semibold text-violet-300">Limites FTMO</p>
+      <MiniLimit label="Perte du jour" used={dayLoss} max={dayMax} />
+      <MiniLimit label="Perte totale" used={totalLoss} max={totalMax} />
     </div>
-    <p className="mt-4 text-xs text-violet-100/60">Compte virtuel : aucun argent réel. Les montants incluent les positions encore ouvertes.</p>
+    <div className={tile}>
+      <p className="text-xs font-semibold text-violet-300">Aujourd’hui</p>
+      <p className={`mt-1.5 text-2xl font-bold tabular-nums ${tone(today)}`}>{eur(today, true)}</p>
+      <p className="mt-0.5 text-xs text-violet-100/80">{t.wins + t.losses} trade{t.wins + t.losses > 1 ? "s" : ""} · {t.wins} ✔ {t.losses} ✖</p>
+    </div>
+    <div className={tile}>
+      <p className="text-xs font-semibold text-violet-300">Cette semaine</p>
+      <p className={`mt-1.5 text-2xl font-bold tabular-nums ${tone(week)}`}>{eur(week, true)}</p>
+      <p className="mt-0.5 text-xs text-violet-100/80">{w.wins + w.losses} trade{w.wins + w.losses > 1 ? "s" : ""} · {w.wins} ✔ {w.losses} ✖</p>
+    </div>
+    <p className="col-span-2 px-1 text-[11px] text-violet-100/60">Compte virtuel : aucun argent réel. Les montants incluent les positions encore ouvertes.</p>
   </section>;
 }
 
