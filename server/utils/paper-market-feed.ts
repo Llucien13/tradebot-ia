@@ -3,8 +3,11 @@ import { z } from "zod";
 import type { PaperCandle, PaperFeed, PaperTimeframe } from "../../src/lib/paper/model";
 import type { GoldM15Feed } from "../../src/lib/paper/gold-m15-engine";
 
+// Une seule liste pour le type et le contrôle des réponses (le 29/12, USD/CAD et USD/CHF manquaient au contrôle).
+const TWELVE_SYMBOLS = ["XAU/USD", "EUR/USD", "XAG/USD", "USD/JPY", "GBP/USD", "USD/CAD", "USD/CHF"] as const;
+type TwelveSymbol = (typeof TWELVE_SYMBOLS)[number];
 const responseSchema = z.object({
-  meta: z.object({ symbol: z.enum(["XAU/USD", "EUR/USD", "XAG/USD", "USD/JPY", "GBP/USD"]), interval: z.enum(["15min", "1h", "4h", "1day"]) }),
+  meta: z.object({ symbol: z.enum(TWELVE_SYMBOLS), interval: z.enum(["15min", "1h", "4h", "1day"]) }),
   values: z.array(z.object({
     datetime: z.string().regex(/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2})?$/),
     open: z.coerce.number().finite().positive(),
@@ -22,7 +25,6 @@ async function load(timeframe: PaperTimeframe, apiKey: string): Promise<PaperCan
   return loadSeries("XAU/USD", timeframe, 2000, apiKey);
 }
 
-type TwelveSymbol = "XAU/USD" | "EUR/USD" | "XAG/USD" | "USD/JPY" | "GBP/USD" | "USD/CAD" | "USD/CHF";
 type TwelveInterval = "15min" | "1h" | "4h" | "1day";
 
 // One Twelve Data credit per call, whatever the outputsize.
